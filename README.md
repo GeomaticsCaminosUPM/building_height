@@ -65,6 +65,32 @@ OSM API directly (`building_height._osm`), not the Overpass API.
 | `building_height.slenderness` | Height / horizontal-size ratio. |
 | `building_height.defaults` | Every tunable parameter's default value, in one place. |
 | `building_height.visualization` | Interactive folium maps (e.g. `height_comparison_map`); requires the `visualization` extra and is not imported by the core package. |
+| `building_height.remote` | Estimates building height for a city with no local DSM, from public global datasets instead. Optional extra, see Remote heights below. |
+
+## Remote heights
+
+Everything above needs a real DSM for the city being analysed. `building_height.remote`
+is for the common case where no local DSM exists: it estimates each building's height
+from public global datasets instead, for research use.
+
+It combines up to three sources per building, in order of preference: GlobalBuildingAtlas
+(a global dataset with a height estimate per building), GHS-BUILT-H (a coarser global
+height grid, used when GlobalBuildingAtlas has no usable value), and Copernicus GLO-30
+(a global terrain model, used as a last resort). Each source's typical error is measured
+against a real DSM in one or more reference cities first, so that error is reported
+alongside every estimate instead of being hidden.
+
+Install the extra and run the CLI:
+
+```bash
+uv sync --extra remote
+uv run building-height-remote calibrate --config path/to/config.yaml
+uv run building-height-remote run --config path/to/config.yaml
+```
+
+See [`src/building_height/remote/config.py`](src/building_height/remote/config.py) for
+every config option, and `examples/data/*_remote_config.yaml` for two real example
+configs. Not imported by the core package, so a city with a real DSM never depends on it.
 
 ## Docs
 

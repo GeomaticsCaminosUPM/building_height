@@ -40,7 +40,7 @@ def test_copernicus_tiles_covering_santo_domingo():
 
 def test_gba_tile_name_for_mexico_reference_point():
     # Confirmed against a real download: the tile actually used to
-    # source Lomas del Centinela's building heights.
+    # source a real hillside target neighborhood's building heights.
     assert _tile_name_for_point(20.76, -103.36) == "w105_n25_w100_n20"
 
 

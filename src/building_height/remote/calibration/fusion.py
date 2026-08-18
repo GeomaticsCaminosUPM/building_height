@@ -15,14 +15,14 @@ behind inverse-variance meta-analysis), with combined variance
 
 That reduction in variance is real, but it is only earned when the
 sources are actually consistent with each other, drawing on the same
-underlying quantity with independent noise. Two real cases found while
-testing this against Lomas del Centinela (a hillside informal-housing
-neighborhood very different from the calibration city, Santo Domingo)
-showed that assumption failing outright: GHS-BUILT-H (mean about 10.8m)
-and GlobalBuildingAtlas (mean about 2.7m) disagreed by roughly 4x for
-the same buildings, a difference far too large to be explained by
-either source's own calibrated variance. Blindly fusing them anyway
-would report a confident-looking but wrong number.
+underlying quantity with independent noise. A real case found while
+testing this against a hillside informal-housing neighborhood very
+different from the calibration city (Santo Domingo) showed that
+assumption failing outright: GHS-BUILT-H (mean about 10.8m) and
+GlobalBuildingAtlas (mean about 2.7m) disagreed by roughly 4x for the
+same buildings, a difference far too large to be explained by either
+source's own calibrated variance. Blindly fusing them anyway would
+report a confident-looking but wrong number.
 
 Heterogeneity test: Cochran's Q, the standard meta-analysis test for
 exactly this,

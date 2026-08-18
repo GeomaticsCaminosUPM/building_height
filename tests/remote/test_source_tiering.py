@@ -2,8 +2,8 @@
 buildings are used as a cheap, real signal about whether this AOI's
 building stock is one GHS-BUILT-H is known to handle well, instead of
 always sampling it unconditionally. See pipeline.py's module docstring
-for the real numbers (Lomas del Centinela vs Santo Domingo) this gate
-is based on.
+for the real numbers (a hillside target neighborhood vs Santo Domingo)
+this gate is based on.
 """
 
 from __future__ import annotations
@@ -23,8 +23,8 @@ def test_attempts_ghsl_when_gba_coverage_is_too_sparse_to_judge():
 
 
 def test_skips_ghsl_when_gba_shows_a_clearly_low_rise_context():
-    # The real Lomas del Centinela case: GBA's own covered median was
-    # about 2.5m, well below the threshold.
+    # The real hillside target neighborhood case: GBA's own covered
+    # median was about 2.5m, well below the threshold.
     gba = pd.Series([2.5] * 100)
     assert _should_attempt_ghsl(gba) is False
 

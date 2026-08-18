@@ -96,7 +96,7 @@ def test_single_source_never_triggers_disagreement():
 
 def test_wildly_inconsistent_sources_are_flagged_and_widened():
     # A motivating real case (GHS-BUILT-H vs GlobalBuildingAtlas
-    # disagreeing by roughly 4x for the same Lomas del Centinela
+    # disagreeing by roughly 4x for the same target neighborhood's
     # buildings) turned out NOT to trip this test at those sources' real
     # calibrated variances: GHSL's own Santo Domingo-calibrated stderr
     # (about 10m) is wide enough that an 8m gap is not actually

@@ -7,9 +7,9 @@ authentication, no request payment).
 
 Being a COG on a plain HTTPS/S3 endpoint, this module reads only the
 AOI's own pixel window (via rasterio's own HTTP range-request support,
-GDAL's /vsicurl/ under the hood), the same pattern this project's
-sibling risk_viewer already uses for Vs30 and WorldPop
-(scripts/geodata/build_vs30.py), not a full-tile download.
+GDAL's /vsicurl/ under the hood), the standard way to stream a
+windowed read out of a cloud-hosted global raster (e.g. a Vs30 or
+population grid) without downloading the whole tile.
 
 This DSM is not turned into a height estimate by this module directly.
 It is hand off to building_height's own tested DTM and height pipeline
@@ -30,14 +30,13 @@ import numpy as np
 import rasterio
 from rasterio.warp import Resampling, calculate_default_transform, reproject
 
-# A real failure mode found by testing against Lomas del Centinela
-# (a hillside neighborhood next to a barranca/ravine, see risk_viewer):
-# from_statistics' sliding-window ground percentile can badly misread
-# terrain on steep slopes, producing "heights" of hundreds of meters,
-# obviously the local elevation change, not a building. building_height
-# itself only filters negative heights (min_height); this bound catches
-# implausibly large ones too, real buildings in this project's cities
-# are not 100m+ tall.
+# A real failure mode found by testing against a hillside neighborhood
+# next to a ravine: from_statistics' sliding-window ground percentile
+# can badly misread terrain on steep slopes, producing "heights" of
+# hundreds of meters, obviously the local elevation change, not a
+# building. building_height itself only filters negative heights
+# (min_height); this bound catches implausibly large ones too --
+# ordinary buildings are not 100m+ tall.
 MIN_PLAUSIBLE_HEIGHT_M = 1.0
 MAX_PLAUSIBLE_HEIGHT_M = 60.0
 
@@ -170,14 +169,14 @@ def _estimate_terrain_relief_m(dsm_path: Path, nodata: float | None) -> float:
 
 # Above this much elevation relief across the AOI, from_statistics'
 # ground-percentile approach is not trusted: a real failure mode found
-# by testing against Lomas del Centinela (a hillside neighborhood next
-# to a barranca/ravine), where terrain relief was misread as building
-# height, producing "heights" of hundreds of meters. A heuristic
-# threshold, not independently validated against a labeled set of flat
-# vs. steep AOIs: real buildings in this project's cities are not 60m
-# tall (see MAX_PLAUSIBLE_HEIGHT_M below), so an AOI where the terrain
-# itself already spans close to that range is treated as too likely to
-# fail this way to be worth the extraction cost.
+# by testing against a hillside neighborhood next to a ravine, where
+# terrain relief was misread as building height, producing "heights" of
+# hundreds of meters. A heuristic threshold, not independently
+# validated against a labeled set of flat vs. steep AOIs: real
+# buildings in this project's cities are not 60m tall (see
+# MAX_PLAUSIBLE_HEIGHT_M below), so an AOI where the terrain itself
+# already spans close to that range is treated as too likely to fail
+# this way to be worth the extraction cost.
 MAX_TRUSTED_TERRAIN_RELIEF_M = 25.0
 
 
@@ -226,9 +225,9 @@ def estimate_height_from_copernicus(
 
         get_logger(__name__).warning(
             "Copernicus DSM: %.0fm of elevation relief across this AOI, above the %.0fm "
-            "trusted threshold, likely real terrain (a hillside, a barranca/ravine) rather "
+            "trusted threshold, likely real terrain (a hillside, a ravine) rather "
             "than building height. Skipping extraction for this AOI rather than risking the "
-            "same failure mode found in Lomas del Centinela (heights of hundreds of meters).",
+            "same failure mode found before (heights of hundreds of meters).",
             relief, MAX_TRUSTED_TERRAIN_RELIEF_M,
         )
         return None

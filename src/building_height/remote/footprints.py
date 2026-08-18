@@ -1,10 +1,8 @@
 """Loads a user-supplied building footprint layer.
 
-Same responsibility as building_year's footprints/loader.py: this
-package never fetches footprints itself, a real per-building footprint
-layer is always the caller's input, see the other city_risk_visor
-sibling tools (build_lomas_centinela.py etc.) for how that gets built
-in the first place.
+This package never fetches footprints itself: a real per-building
+footprint layer (e.g. from OpenStreetMap, a cadastral dataset, or a
+building-detection model) is always the caller's own input.
 """
 
 from __future__ import annotations

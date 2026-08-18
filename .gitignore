@@ -22,6 +22,22 @@ site/
 *.log
 
 examples/data/_raw/
-examples/data/reference_cache/
+# Was missing its leading underscore, so the actual directory
+# (examples/data/_reference_cache/, 17MB of cached DTM rasters) was
+# never actually excluded by this rule -- confirmed with `git
+# check-ignore`, not just a guess.
+examples/data/_reference_cache/
 
 check_large_files.py
+
+# This is a general-purpose library, not city_risk_visor's own repo --
+# these are real city_risk_visor pilot cities' footprints/configs, kept
+# on disk locally for reference/reproducibility but never meant to be
+# committed here. See examples/data/example_remote_config.yaml for a
+# generic, non-city-specific config to point at your own data instead.
+examples/data/lomas_centinela_footprints.gpkg
+examples/data/lomas_centinela_remote_config.yaml
+examples/data/guatemala_remote_config.yaml
+examples/data/san_jose_remote_config.yaml
+examples/data/santo_domingo_remote_config.yaml
+examples/data/risk_viewer/

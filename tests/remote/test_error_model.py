@@ -1,7 +1,7 @@
 """Tests for the per-city error model fit, and for pool_across_reference_cities,
 the mechanism that decides whether a bias measured in one city is
 trusted to apply anywhere else. See error_model.py's module docstring
-for the real failure (Lomas del Centinela, GBA) that motivated
+for the real failure (a hillside target neighborhood, GBA) that motivated
 requiring 2+ agreeing cities before a bias is ever applied.
 """
 
@@ -74,8 +74,9 @@ def test_pool_with_zero_usable_cities_is_uncalibrated_fallback():
 def test_pool_with_one_usable_city_zeroes_out_the_bias():
     # The exact real-world case this whole mechanism exists for: one
     # real reference city (Santo Domingo) measured a real bias for GBA
-    # (-4.22m), applying it elsewhere (Lomas del Centinela) made things
-    # worse. A single city's bias must never be applied on its own.
+    # (-4.22m), applying it elsewhere (a hillside target neighborhood)
+    # made things worse. A single city's bias must never be applied on
+    # its own.
     true_heights = np.random.default_rng(7).uniform(3, 20, size=200)
     comparison = _make_comparison(true_heights, bias=-4.22, noise_std=2.0, seed=7)
     santo_domingo = fit_error_model(comparison, "height_source", "height_reference", "santo_domingo")

@@ -89,8 +89,11 @@ uv run building-height-remote run --config path/to/config.yaml
 ```
 
 See [`src/building_height/remote/config.py`](src/building_height/remote/config.py) for
-every config option, and `examples/data/*_remote_config.yaml` for two real example
-configs. Not imported by the core package, so a city with a real DSM never depends on it.
+every config option, and
+[`examples/data/example_remote_config.yaml`](examples/data/example_remote_config.yaml)
+for an annotated, illustrative config (point its placeholder paths at your own
+footprints and a reference city with a real DSM). Not imported by the core
+package, so a city with a real DSM never depends on it.
 
 ## Docs
 

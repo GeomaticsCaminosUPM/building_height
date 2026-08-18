@@ -3,11 +3,11 @@
 A source that runs without raising an exception is not necessarily
 usable. The real case that motivated this: Copernicus GLO-30 through
 building_height's from_statistics method returned a value for only 34
-of 2,215 buildings in Lomas del Centinela's hillside terrain, and even
-after the plausibility bound fix, a source that only covers 1.5% of a
-city is more likely to mislead the fusion step (it still gets weighted
-by its Santo Domingo-calibrated variance, which says nothing about how
-rare its coverage is here) than to help it.
+of 2,215 buildings in one hillside-terrain target neighborhood, and
+even after the plausibility bound fix, a source that only covers 1.5%
+of a city is more likely to mislead the fusion step (it still gets
+weighted by its Santo Domingo-calibrated variance, which says nothing
+about how rare its coverage is here) than to help it.
 
 This module checks, after each source has been sampled, whether its
 yield is high enough to be worth including at all for this run. If not,

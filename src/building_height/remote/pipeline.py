@@ -20,9 +20,10 @@ suggest this is not a low-rise context GHS-BUILT-H is known to fail on
 (see _should_attempt_ghsl). Copernicus GLO-30 has its own terrain-relief
 gate before extraction even starts (see sources/copernicus_dsm.py).
 This tiering exists because blindly fusing all three as equally-trusted
-inputs, tested for real against Lomas del Centinela, made the result
-worse than GBA alone (see calibration/error_model.py's docstring and
-this project's README.md for the numbers).
+inputs, tested for real against a hillside informal-housing
+neighborhood, made the result worse than GBA alone (see
+calibration/error_model.py's docstring and this project's README.md for
+the numbers).
 """
 
 from __future__ import annotations
@@ -58,13 +59,14 @@ SOURCE_COLUMNS = ["height_ghsl", "height_gba", "height_public_dsm"]
 
 # GHS-BUILT-H is only attempted where GBA's own covered buildings do not
 # already suggest a low-rise context: tested directly, GHS-BUILT-H's
-# mean was about 10.8m in Lomas del Centinela (short, informal housing,
-# GBA's own covered median about 2.5m there) against a true height of
-# roughly 2.5-3m, but was essentially unbiased in Santo Domingo (taller,
-# more formal stock, GBA's own covered median well above this
-# threshold). A heuristic gate, not independently validated across many
-# cities yet, see calibration/error_model.py's docstring for the same
-# caveat applied to bias pooling.
+# mean was about 10.8m in one hillside informal-housing target
+# neighborhood (short housing, GBA's own covered median about 2.5m
+# there) against a true height of roughly 2.5-3m, but was essentially
+# unbiased in Santo Domingo (taller, more formal stock, GBA's own
+# covered median well above this threshold). A heuristic gate, not
+# independently validated across many cities yet, see
+# calibration/error_model.py's docstring for the same caveat applied to
+# bias pooling.
 GHSL_MIN_MEDIAN_HEIGHT_M = 6.0
 
 # Below this many GBA-covered buildings, there is not enough signal to

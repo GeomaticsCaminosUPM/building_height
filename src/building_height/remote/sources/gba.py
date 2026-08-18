@@ -6,11 +6,10 @@ This project's current use is research, not a commercial product, so
 that license is compatible; if that ever changes, re-check the license
 and this default before shipping anything built on it commercially.
 
-This reuses, as a tested and corrected library function, the exact
-matching approach worked out for the Lomas del Centinela neighborhood in
-risk_viewer (see that project's scripts/exposure/README.md for the full
-story). Two real lessons from that work are baked in here, not
-rediscovered by a future user the hard way:
+This reuses, as a tested and corrected library function, a matching
+approach worked out against a real neighborhood-scale case. Two real
+lessons from that work are baked in here, not rediscovered by a future
+user the hard way:
 
 1. Plus Code decoding needs 10 significant digits, not 8. An 8-character
    prefix alone is a cell about 278m by 260m, not the commonly cited
@@ -79,8 +78,7 @@ _ENTRY_RE = re.compile(
 def _decode_pluscode(prefix8: str, suffix: str) -> tuple[float, float]:
     """Decodes a 10-significant-digit Open Location Code (Plus Code) to
     its grid cell's SW corner (lat, lon). See this module's docstring
-    for why 10 digits, not 8, and src/building_height.remote's history
-    in city_risk_visor's risk_viewer project for the bug this fixes."""
+    for why 10 digits, not 8."""
     code10 = prefix8 + suffix[:2]
     lat, lon = -90.0, -180.0
     lat_res, lon_res = 400.0, 400.0

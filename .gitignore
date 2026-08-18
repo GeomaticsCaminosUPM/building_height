@@ -21,4 +21,7 @@ site/
 .DS_Store
 *.log
 
+examples/data/_raw/
+examples/data/reference_cache/
+
 check_large_files.py

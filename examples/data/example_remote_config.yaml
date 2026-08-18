@@ -1,0 +1,37 @@
+# Generic, illustrative config for `building-height-remote` -- see
+# src/building_height/remote/config.py::CliConfig for every field, and
+# the "Remote heights" section of the README for the full walkthrough.
+# Paths below are placeholders: point them at your own footprints file
+# and a writable cache/output location before running.
+
+# A local building-footprint vector file (GeoPackage, GeoJSON, ...),
+# never downloaded by this package -- you always supply your own.
+footprints_path: path/to/footprints.gpkg
+
+# Where downloaded source rasters/tiles (GHSL, GBA, Copernicus DSM) are
+# cached between runs. Can grow to a few GB for a city-sized AOI; safe
+# to delete and let the next run re-populate it.
+cache_directory: path/to/cache
+
+# Where the pipeline writes its own outputs (buildings_height.csv/gpkg,
+# quality_report.md). Defaults next to the config if omitted.
+output_directory: path/to/output
+
+# Written by `building-height-remote calibrate` (DerSimonian-Laird
+# random-effects meta-analysis against a real-DSM reference city, see
+# calibration/error_model.py) -- run that once before `run`, pointing
+# at a reference_cities entry below.
+error_models_path: path/to/error_models.json
+
+# One or more cities with a REAL DSM to calibrate the remote sources'
+# error models against. Not needed for `run`, only for `calibrate`.
+reference_cities:
+  - city: example_city
+    dsm_path: path/to/reference_dsm.tif
+    footprints_path: path/to/reference_footprints.gpkg
+
+# Which remote sources to fuse -- see the README for what each covers
+# and why Copernicus DSM is gated off above a terrain-relief threshold.
+use_ghsl: true
+use_gba: true
+use_copernicus_dsm: true

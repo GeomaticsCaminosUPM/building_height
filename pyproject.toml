@@ -34,6 +34,14 @@ docs = [
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.26",
 ]
+# building_height.remote: sourcing a DSM or a direct per-building height
+# from public data (GHS-BUILT-H, GlobalBuildingAtlas, Copernicus GLO-30)
+# for a city with no local DSM, calibrated against this package's own
+# output on a real DSM in a reference city.
+remote = ["pyyaml>=6.0"]
+
+[project.scripts]
+building-height-remote = "building_height.remote.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

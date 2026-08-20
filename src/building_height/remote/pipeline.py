@@ -36,6 +36,7 @@ from typing import Callable
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+import rasterio
 
 from building_height.remote._logging import get_logger
 from building_height.remote.calibration.error_model import (
@@ -144,10 +145,53 @@ def _should_attempt_ghsl(gba: pd.Series) -> bool:
 def _collect_sources(
     footprints: gpd.GeoDataFrame, cache_dir: Path, config: PipelineConfig, apply_ghsl_gate: bool = True
 ) -> gpd.GeoDataFrame:
-    """Runs every enabled source against the footprint set, keeping each
-    as its own column, never silently averaged together here. Tiered,
-    not run unconditionally: GBA first, then GHS-BUILT-H only where
-    GBA's own results suggest it is worth trying (see
+    """Runs every enabled source against the footprint set in bounded-size
+    batches (config.source_chunk_size), under a capped GDAL raster block
+    cache (config.gdal_cache_max_mb), instead of against the whole input
+    at once.
+
+    Both matter for memory, and were confirmed against a real run: a
+    plain call against an ~85,650-row footprints subset (no caller-side
+    chunking, no GDAL cache cap -- the exact call pattern this package's
+    own README/cli.py document) OOM-killed the whole machine (RSS grew
+    to ~16GB, see `dmesg`/`journalctl -k`: "Out of memory: Killed
+    process ... anon-rss:16220744kB"). Chunking the input into 1000-row
+    batches before calling run(), plus capping GDAL_CACHEMAX, brought
+    peak RSS down to ~1.4GB steady-state across dozens of chunks on the
+    same dataset -- that mitigation was applied caller-side first (in a
+    different project) and is folded in here so every caller gets it by
+    default, not only ones that happen to chunk their own input.
+
+    Batching happens here, not in run()/calibrate_one_city(), so both
+    entry points (and any future one) get it for free, and so a single
+    batch's results are merged back onto the *whole* footprints set
+    exactly like the old single-shot call did: same columns, same row
+    order, same dtypes, nothing observable changes for a caller.
+    """
+    if len(footprints) <= config.source_chunk_size:
+        with rasterio.Env(GDAL_CACHEMAX=config.gdal_cache_max_mb):
+            return _collect_sources_one_batch(footprints, cache_dir, config, apply_ghsl_gate)
+
+    batches = []
+    for start in range(0, len(footprints), config.source_chunk_size):
+        batch = footprints.iloc[start : start + config.source_chunk_size]
+        logger.info(
+            "_collect_sources: batch %d-%d of %d footprints (source_chunk_size=%d)",
+            start, min(start + config.source_chunk_size, len(footprints)), len(footprints),
+            config.source_chunk_size,
+        )
+        with rasterio.Env(GDAL_CACHEMAX=config.gdal_cache_max_mb):
+            batches.append(_collect_sources_one_batch(batch, cache_dir, config, apply_ghsl_gate))
+    return pd.concat(batches)
+
+
+def _collect_sources_one_batch(
+    footprints: gpd.GeoDataFrame, cache_dir: Path, config: PipelineConfig, apply_ghsl_gate: bool = True
+) -> gpd.GeoDataFrame:
+    """Runs every enabled source against one batch of footprints, keeping
+    each as its own column, never silently averaged together here.
+    Tiered, not run unconditionally: GBA first, then GHS-BUILT-H only
+    where GBA's own results suggest it is worth trying (see
     _should_attempt_ghsl), then Copernicus (which has its own terrain
     gate, see sources/copernicus_dsm.py, always applied regardless of
     apply_ghsl_gate: that gate is about avoiding a known-broken

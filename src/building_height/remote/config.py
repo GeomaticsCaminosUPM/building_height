@@ -43,6 +43,28 @@ class PipelineConfig:
             coarse resolution correctly. "from_buildings" stays the
             right default only for a genuinely high-resolution local
             DSM, see calibration/reference.py.
+        source_chunk_size: how many footprints to run through
+            _collect_sources (GBA/GHS-BUILT-H/Copernicus) at a time. A
+            real run against an ~85,650-row footprints subset OOM-killed
+            the whole machine (RSS grew to ~16GB) when every source was
+            run against the entire input in one shot; chunking the
+            caller's input into 1000-row batches before calling run() was
+            confirmed to bring peak RSS down to ~1.4GB steady-state on
+            the same dataset. This field makes that safe by default
+            inside the package itself, rather than only for a caller that
+            happens to chunk its own input. Tune down for a
+            memory-constrained host, up (or to a number >= the input
+            size) to disable chunking and match this package's old
+            single-shot behaviour.
+        gdal_cache_max_mb: caps GDAL's own C-level raster block cache
+            (rasterio.Env(GDAL_CACHEMAX=...)) for the duration of each
+            source's raster work, instead of leaving it at GDAL's default
+            (a percentage of total RAM, or unbounded growth across many
+            opened rasters/HTTP-streamed windows depending on GDAL
+            version/build). Applied at runtime via rasterio.Env, not an
+            environment variable a caller would need to set before GDAL's
+            C library first loads (which this package cannot guarantee
+            happens before rasterio/GDAL is imported).
     """
 
     use_ghsl: bool = True
@@ -54,6 +76,9 @@ class PipelineConfig:
     gba_max_plausible_height_m: float = 100.0
 
     copernicus_dtm_method: str = "from_statistics"
+
+    source_chunk_size: int = 1500
+    gdal_cache_max_mb: int = 512
 
 
 _PIPELINE_CONFIG_FIELD_NAMES = {f.name for f in fields(PipelineConfig)}

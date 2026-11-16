@@ -29,12 +29,17 @@ vector layers available worldwide via OpenStreetMap. This method:
 
 from __future__ import annotations
 
+import os
+import tempfile
+
 import geopandas as gpd
+import numpy as np
 
 from .. import defaults
 from .._geometry import exclude_buildings
 from .._osm import download_streets, sample_points_along_lines
 from .._raster import iter_windows, projected_bounds, raster_bounds, resolve_nodata
+from ._depressions import write_depression_free_dsm
 from ._refine import refine_and_interpolate
 from ._seeds import lowest_significant_mode
 
@@ -46,8 +51,10 @@ def from_streets(
     buffer: float = defaults.Exclusion.BUILDING_BUFFER,
     sampling_distance: float = defaults.DTMStreets.SAMPLING_DISTANCE,
     street_buffer: float = defaults.DTMStreets.STREET_BUFFER,
+    search_radius: float | None = defaults.DTMStreets.SEARCH_RADIUS,
     min_valid_fraction: float = defaults.DTMStreets.MIN_VALID_FRACTION,
     max_gradient: float = defaults.DTM.MAX_GRADIENT,
+    max_depression_depth: float | None = defaults.DTM.MAX_DEPRESSION_DEPTH,
     smooth: bool = defaults.DTM.SMOOTH,
     smoothing_sigma: float = defaults.DTM.SMOOTHING_SIGMA,
     nodata: float = defaults.DTM.NODATA,
@@ -55,51 +62,59 @@ def from_streets(
     network_type: str = defaults.DTMStreets.NETWORK_TYPE,
     osm_extract_path: str | None = None,
     return_points: bool = False,
-) -> "object":
+) -> np.ndarray | tuple[np.ndarray, gpd.GeoDataFrame]:
     """Compute a DTM by sampling ground elevation along OSM streets.
 
     Args:
-        dsm_path: Path to the DSM raster.
-        resolution: ``(x, y)`` output resolution in metres.
-        footprints: Building footprints to exclude from ground sampling.
-        buffer: Distance (metres) added around every footprint before excluding it.
-        sampling_distance: Spacing, in pixels of ``resolution``, between street
-            sample points and the radius of the DSM neighbourhood read at each.
-        street_buffer: Half-width (metres) given to street centerlines when
-            restricting sampling to actual street surface, floored so a real
-            street is never treated as narrower than this regardless of
-            ``resolution`` (a street has real width, unlike its centerline).
-        min_valid_fraction: Minimum fraction of a sample window's *own actual
-            area* (the search circle intersected with the street ribbon, not
-            the full circle -- a street is narrow, so most of the circle is
-            never street surface at all) that must be valid, non-occluded DSM
-            data for that window to yield a ground reading.
-        max_gradient: Maximum accepted local slope (elevation units per metre)
-            for a ground sample to be trusted.
-        smooth: Whether to Gaussian-smooth the final DTM.
-        smoothing_sigma: Gaussian smoothing sigma/radius in metres.
-        nodata: Nodata sentinel used both to read the DSM and to fill the output.
-        area_of_interest: Optional area restricting where the DTM is computed
-            (defaults to the DSM's own extent).
-        network_type: OSM street network type (default ``"drive"``).
-        osm_extract_path: Optional path to reuse/write the raw OSM XML
-            extract downloaded for the street network, see
-            :func:`building_height._osm.download_osm_extract`. Defaults to
-            a deterministically-named file in the system temp directory.
-        return_points: If ``True``, also return the ground seed points that
-            survived filtering and fed the final interpolation (e.g. for
-            plotting/QA), as a ``geopandas.GeoDataFrame`` with a ``height`` column.
+        dsm_path (str): Path to the DSM raster.
+        resolution (tuple[float, float]): ``(x, y)`` output resolution in metres.
+        footprints (gpd.GeoSeries | None): Building footprints to exclude from ground sampling.
+        buffer (float): Distance (metres) added around every footprint before excluding it.
+        sampling_distance (float): Spacing, in pixels of ``resolution``, between
+            street sample points.
+        street_buffer (float): Minimum half-width (metres) given to street
+            centerlines when restricting sampling to street surface.
+        search_radius (float | None): Radius (metres) of the window read around
+            each sample point. ``None`` uses ``4 * sampling_distance`` pixels.
+        min_valid_fraction (float): Minimum fraction of a sample window's own
+            area (search circle intersected with the street ribbon) that must be
+            valid DSM data to yield a ground reading.
+        max_gradient (float): Maximum accepted local slope (elevation units per metre)
+            for a ground sample.
+        max_depression_depth (float | None): Closed DSM depressions deeper than this
+            (metres) are removed before sampling (see
+            :mod:`building_height.dtm._depressions`); ``None`` disables it.
+        smooth (bool): Whether to Gaussian-smooth the final DTM.
+        smoothing_sigma (float): Gaussian smoothing sigma in metres.
+        nodata (float): Nodata sentinel used to read the DSM and fill the output.
+        area_of_interest (gpd.GeoSeries | None): Optional area restricting where the
+            DTM is computed (defaults to the DSM extent).
+        network_type (str): OSM street network type (default ``"drive"``).
+        osm_extract_path (str | None): Optional path to reuse/write the raw OSM XML
+            extract (see :func:`building_height._osm.download_osm_extract`).
+        return_points (bool): If ``True``, also return the ground seed points used
+            for the final interpolation (with a ``height`` column).
 
     Returns:
-        A 2-D ``numpy.ndarray`` DTM raster, with ``nodata`` outside the
-        interpolated area; if ``return_points`` is ``True``, a ``(dtm, points)`` tuple.
+        object: The 2-D ``np.ndarray`` DTM, ``nodata`` outside the interpolated
+            area; a ``(dtm, points)`` tuple if ``return_points`` is ``True``.
     """
     nodata = resolve_nodata(dsm_path, nodata)
-    multiply = 4
 
     img_bounds = projected_bounds(dsm_path, area_of_interest)
+    source_bounds = raster_bounds(dsm_path)
+    # Excavations/basements/pools must never be read as ground: sample a
+    # working copy of the DSM with deep closed depressions set to nodata.
+    _workdir = None
+    if max_depression_depth is not None:
+        _workdir = tempfile.TemporaryDirectory()
+        if nodata is None or np.isnan(nodata):
+            nodata = -32767.0
+        cleaned = os.path.join(_workdir.name, "dsm_without_depressions.tif")
+        write_depression_free_dsm(dsm_path, cleaned, img_bounds, resolution, nodata, max_depression_depth, footprints)
+        dsm_path = cleaned
 
-    streets = download_streets(raster_bounds(dsm_path), network_type=network_type, osm_extract_path=osm_extract_path)
+    streets = download_streets(source_bounds, network_type=network_type, osm_extract_path=osm_extract_path)
     streets = streets[streets.intersects(img_bounds.to_crs(streets.crs).union_all())]
     streets = streets.to_crs(streets.estimate_utm_crs())
 
@@ -113,7 +128,8 @@ def from_streets(
         on_building = points.geometry.intersects(footprints.to_crs(points.crs).union_all())
         points = points.loc[~on_building.to_numpy()]
 
-    search_radius = max(resolution) * sampling_distance * multiply
+    if search_radius is None:
+        search_radius = max(resolution) * sampling_distance * 4
     point_windows = points.geometry.to_crs(points.estimate_utm_crs()).buffer(search_radius)
     street_width = max(street_buffer, max(resolution))
     point_windows = point_windows.intersection(streets.to_crs(point_windows.crs).buffer(street_width).union_all())

@@ -17,11 +17,11 @@ def get_logger(name: str, level: int = logging.INFO) -> logging.Logger:
     """Create or retrieve a configured logger.
 
     Args:
-        name: Dotted module name, typically __name__ of the caller.
-        level: Logging level threshold, e.g. logging.INFO.
+        name (str): Dotted module name, typically ``__name__`` of the caller.
+        level (int): Logging level threshold, e.g. ``logging.INFO``.
 
     Returns:
-        A logging.Logger with a single stream handler attached.
+        logging.Logger: Logger with a single stream handler attached.
     """
     logger = logging.getLogger(name)
     logger.setLevel(level)

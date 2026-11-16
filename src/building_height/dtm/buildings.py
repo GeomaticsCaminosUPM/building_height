@@ -33,6 +33,9 @@ sampling streets or a location-agnostic grid:
 
 from __future__ import annotations
 
+import os
+import tempfile
+
 import geopandas as gpd
 import numpy as np
 
@@ -40,6 +43,7 @@ from .. import defaults
 from .._osm import sample_points_along_lines
 from .._raster import projected_bounds, resolution_to_shape, resolve_nodata, sample_raster
 from ._building_mask import rasterize_building_values
+from ._depressions import write_depression_free_dsm
 from ._refine import refine_and_interpolate
 
 
@@ -53,12 +57,34 @@ def _building_ground_elevations(
     min_valid_fraction: float,
     nodata: float,
 ) -> np.ndarray:
-    """One robust ground elevation per footprint, from its own ring, or NaN if unreliable."""
+    """One robust ground elevation per footprint, from its own ring, or NaN if unreliable.
+
+    Args:
+        dsm_path (str): Path to the DSM raster.
+        footprints (gpd.GeoDataFrame): Building footprints (projected CRS).
+        resolution (tuple[float, float]): ``(x, y)`` pixel size in metres.
+        outer_buffer (float): Outer ring radius in metres.
+        inner_buffer (float): Inner ring radius in metres.
+        percentile (float): Percentile (0-100) of ring pixels taken as ground.
+        min_valid_fraction (float): Minimum valid fraction of ring pixels.
+        nodata (float): DSM nodata value.
+
+    Returns:
+        np.ndarray: One elevation per footprint (``NaN`` if unreliable).
+    """
     all_footprints_union = footprints.geometry.union_all()
     rings = footprints.geometry.buffer(outer_buffer).difference(footprints.geometry.buffer(inner_buffer))
     rings = gpd.GeoSeries(rings, crs=footprints.crs).difference(all_footprints_union)
 
     def reduce(pixels):
+        """Ring pixel closest to the ``percentile``, or ``NaN`` if too few are valid.
+
+        Args:
+            pixels (np.ndarray | None): ``(bands, rows, cols)`` window, ``None`` if empty.
+
+        Returns:
+            float: Ground elevation of the ring.
+        """
         if pixels is None:
             return np.nan
         values = pixels[0, :, :]
@@ -73,7 +99,16 @@ def _building_ground_elevations(
 
 
 def _boundary_seed_points(footprints: gpd.GeoDataFrame, elevations: np.ndarray, spacing: float) -> gpd.GeoDataFrame:
-    """Seed points along each footprint's boundary, carrying that building's own elevation."""
+    """Seed points along each footprint's boundary, carrying that building's own elevation.
+
+    Args:
+        footprints (gpd.GeoDataFrame): Building footprints.
+        elevations (np.ndarray): One ground elevation per footprint.
+        spacing (float): Distance (metres) between boundary points.
+
+    Returns:
+        gpd.GeoDataFrame: Points with a ``height`` column.
+    """
     rows = []
     for geometry, elevation in zip(footprints.geometry, elevations):
         if np.isnan(elevation):
@@ -97,57 +132,65 @@ def from_buildings(
     min_valid_fraction: float = defaults.DTMBuildings.MIN_VALID_FRACTION,
     boundary_point_spacing: float = defaults.DTMBuildings.BOUNDARY_POINT_SPACING,
     max_gradient: float = defaults.DTM.MAX_GRADIENT,
+    max_depression_depth: float | None = defaults.DTM.MAX_DEPRESSION_DEPTH,
     smooth: bool = defaults.DTM.SMOOTH,
     smoothing_sigma: float = defaults.DTM.SMOOTHING_SIGMA,
     nodata: float = defaults.DTM.NODATA,
     area_of_interest: gpd.GeoSeries | None = None,
     return_points: bool = False,
-) -> np.ndarray:
+) -> np.ndarray | tuple[np.ndarray, gpd.GeoDataFrame]:
     """Compute a DTM from each building's own footprint-ring ground elevation.
 
     See the module docstring for the full methodology.
 
     Args:
-        dsm_path: Path to the DSM raster.
-        footprints: Building footprint polygons. Mandatory for this method
-            (unlike :func:`building_height.dtm.streets.from_streets` and
-            :func:`building_height.dtm.statistics.from_statistics`, where
-            they are optional).
-        resolution: ``(x, y)`` output resolution in metres.
-        outer_buffer: Outer radius (metres) of the ring sampled around each footprint.
-        inner_buffer: Inner radius (metres) of the ring, kept off the wall itself.
-        percentile: Percentile (0-100) of each building's ring pixels taken
+        dsm_path (str): Path to the DSM raster.
+        footprints (gpd.GeoDataFrame): Building footprint polygons (mandatory).
+        resolution (tuple[float, float]): ``(x, y)`` output resolution in metres.
+        outer_buffer (float): Outer radius (metres) of the ring sampled around each footprint.
+        inner_buffer (float): Inner radius (metres) of the ring, kept off the wall itself.
+        percentile (float): Percentile (0-100) of each building's ring pixels taken
             as its ground elevation.
-        min_valid_fraction: Minimum fraction of a building's ring that must
-            be valid (not nodata, not another building) for it to get its
-            own ground elevation.
-        boundary_point_spacing: Spacing (metres) of the seed points sampled
-            along each footprint's boundary that feed the between-buildings
-            interpolation.
-        max_gradient: Maximum accepted local slope (elevation units per metre)
-            for a between-buildings interpolation seed to be trusted.
-        smooth: Whether to Gaussian-smooth the between-buildings interpolation
-            before footprint pixels are stamped back on top.
-        smoothing_sigma: Gaussian smoothing sigma/radius in metres.
-        nodata: Nodata sentinel used both to read the DSM and to fill the output.
-        area_of_interest: Optional area restricting where the DTM is computed
-            (defaults to the DSM's own extent).
-        return_points: If ``True``, also return the per-building boundary
-            seed points that fed the between-buildings interpolation (e.g.
-            for plotting/QA), as a ``geopandas.GeoDataFrame`` with a ``height`` column.
+        min_valid_fraction (float): Minimum fraction of a building's ring that must
+            be valid (not nodata, not another building).
+        boundary_point_spacing (float): Spacing (metres) of the boundary seed points
+            feeding the between-buildings interpolation.
+        max_gradient (float): Maximum accepted local slope (elevation units per metre)
+            for a between-buildings seed.
+        max_depression_depth (float | None): Closed DSM depressions deeper than this
+            (metres) are removed before sampling (see
+            :mod:`building_height.dtm._depressions`); ``None`` disables it.
+        smooth (bool): Whether to Gaussian-smooth the between-buildings interpolation.
+        smoothing_sigma (float): Gaussian smoothing sigma in metres.
+        nodata (float): Nodata sentinel used to read the DSM and fill the output.
+        area_of_interest (gpd.GeoSeries | None): Optional area restricting where the
+            DTM is computed (defaults to the DSM extent).
+        return_points (bool): If ``True``, also return the boundary seed points
+            (with a ``height`` column).
 
     Returns:
-        A 2-D ``numpy.ndarray`` DTM raster, with ``nodata`` outside the
-        interpolated area; if ``return_points`` is ``True``, a ``(dtm, points)`` tuple.
+        np.ndarray: The DTM, ``nodata`` outside the interpolated area; a
+            ``(dtm, points)`` tuple if ``return_points`` is ``True``.
 
     Raises:
-        ValueError: If ``footprints`` is ``None`` or empty.
+        ValueError: If ``footprints`` is ``None`` or empty, or no building
+            yields a reliable ground elevation.
     """
     if footprints is None or len(footprints) == 0:
         raise ValueError("from_buildings requires non-empty footprints.")
 
     nodata = resolve_nodata(dsm_path, nodata)
     img_bounds = projected_bounds(dsm_path, area_of_interest)
+    # Excavations/basements/pools must never be read as ground: sample a
+    # working copy of the DSM with deep closed depressions set to nodata.
+    _workdir = None
+    if max_depression_depth is not None:
+        _workdir = tempfile.TemporaryDirectory()
+        if nodata is None or np.isnan(nodata):
+            nodata = -32767.0
+        cleaned = os.path.join(_workdir.name, "dsm_without_depressions.tif")
+        write_depression_free_dsm(dsm_path, cleaned, img_bounds, resolution, nodata, max_depression_depth, footprints)
+        dsm_path = cleaned
 
     utm_footprints = gpd.GeoDataFrame(geometry=footprints.geometry.values, crs=footprints.crs).to_crs(img_bounds.crs)
 

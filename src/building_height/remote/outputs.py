@@ -15,6 +15,12 @@ import pandas as pd
 
 
 def write_outputs(result: gpd.GeoDataFrame, output_dir: Path) -> None:
+    """Write the per-building result as a GeoPackage and a CSV.
+
+    Args:
+        result (gpd.GeoDataFrame): Final per-building result.
+        output_dir (Path): Output directory, created if missing.
+    """
     output_dir.mkdir(parents=True, exist_ok=True)
     result.to_file(output_dir / "buildings_height.gpkg", driver="GPKG")
     pd.DataFrame(result.drop(columns="geometry")).to_csv(output_dir / "buildings_height.csv", index=False)
@@ -23,6 +29,13 @@ def write_outputs(result: gpd.GeoDataFrame, output_dir: Path) -> None:
 def write_quality_report(
     result: gpd.GeoDataFrame, error_models: dict, output_dir: Path
 ) -> None:
+    """Write a markdown quality report (``quality_report.md``).
+
+    Args:
+        result (gpd.GeoDataFrame): Final per-building fused result.
+        error_models (dict): Per-source fitted error models, keyed by source name.
+        output_dir (Path): Output directory, created if missing.
+    """
     output_dir.mkdir(parents=True, exist_ok=True)
     lines = ["# building_height.remote quality report", ""]
 

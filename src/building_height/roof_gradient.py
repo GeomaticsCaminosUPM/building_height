@@ -65,18 +65,17 @@ def median_gradient(
     """Median DSM gradient magnitude inside each footprint: a simple overall steepness index.
 
     Args:
-        dsm_path: Path to the DSM raster.
-        footprints: Building footprint polygons.
-        resolution: ``(x, y)`` sampling resolution in metres.
-        edge_buffer: Inward buffer (metres) applied before sampling, to avoid
-            wall/edge pixels dominating the statistic.
-        nodata: Nodata sentinel in the DSM, or ``None`` to auto-resolve (see
-            :func:`building_height._raster.resolve_nodata`).
+        dsm_path (str): Path to the DSM raster.
+        footprints (gpd.GeoSeries): Building footprint polygons.
+        resolution (tuple[float, float]): ``(x, y)`` sampling resolution in metres.
+        edge_buffer (float): Inward buffer (metres) applied before sampling, to
+            avoid wall/edge pixels.
+        nodata (float | None): Nodata sentinel in the DSM, or ``None`` to
+            auto-resolve (see :func:`building_height._raster.resolve_nodata`).
 
     Returns:
-        A list aligned with ``footprints.index``, the median gradient
-        magnitude (elevation units per metre) inside each footprint, or
-        ``None`` if no valid pixels were sampled.
+        list[float | None]: Median gradient magnitude (elevation units per
+            metre) per footprint, ``None`` if no valid pixels were sampled.
     """
     nodata = resolve_nodata(dsm_path, nodata)
     gdf = gpd.GeoDataFrame({"_id": range(len(footprints))}, geometry=footprints.geometry, crs=footprints.crs)
@@ -85,6 +84,14 @@ def median_gradient(
     sample_geom = gpd.GeoSeries(np.where(eroded.is_empty, gdf.geometry, eroded), crs=gdf.crs)
 
     def reduce(pixels):
+        """Median gradient magnitude of one window, or ``None``.
+
+        Args:
+            pixels (np.ndarray | None): ``(bands, rows, cols)`` window, ``None`` if empty.
+
+        Returns:
+            float | None: Median gradient magnitude.
+        """
         if pixels is None:
             return None
         elevation = pixels[0, :, :].astype(np.float64)
@@ -104,13 +111,12 @@ def part_statistics(parts: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     """Add each roof part's planar area to the table produced by :func:`building_height.roof_parts.roof_parts`.
 
     Args:
-        parts: Output of :func:`building_height.roof_parts.roof_parts`
-            (columns ``building_id``, ``geometry``, ``height``, ``gradient``,
-            ``direction``), in a projected CRS.
+        parts (gpd.GeoDataFrame): Output of
+            :func:`building_height.roof_parts.roof_parts`, in a projected CRS.
 
     Returns:
-        A copy of ``parts`` with an added ``area`` column (planar units of
-        ``parts.crs``, so ``parts`` should already be in a projected CRS).
+        gpd.GeoDataFrame: Copy of ``parts`` with an added ``area`` column
+            (planar units of ``parts.crs``).
     """
     result = parts.copy()
     result["area"] = result.geometry.area
@@ -118,7 +124,16 @@ def part_statistics(parts: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
 
 
 def _weighted_circular_peaks(bearings_deg: np.ndarray, weights: np.ndarray, n_bins: int) -> list[tuple[float, float]]:
-    """Return (peak_bearing_deg, peak_weight_fraction) for a weighted circular histogram."""
+    """Find the peaks of a weighted circular bearing histogram.
+
+    Args:
+        bearings_deg (np.ndarray): Bearings in degrees.
+        weights (np.ndarray): Weight of each bearing (e.g. part area).
+        n_bins (int): Number of histogram bins over 360 degrees.
+
+    Returns:
+        list[tuple[float, float]]: ``(peak_bearing_deg, peak_weight_fraction)`` per peak.
+    """
     bin_edges = np.linspace(0, 360, n_bins + 1)
     hist, _ = np.histogram(bearings_deg, bins=bin_edges, weights=weights)
     total = hist.sum()
@@ -147,30 +162,25 @@ def classify_roof_direction(
     """Classify each building's roof pitch pattern from its segmented parts.
 
     Args:
-        parts: Output of :func:`building_height.roof_parts.roof_parts`
-            (columns ``building_id``, ``geometry``, ``gradient``, ``direction``),
-            in a projected CRS. ``direction`` is a compass bearing (degrees
-            clockwise from north).
-        building_id_column: Column identifying which building each part belongs to.
-        flat_gradient_threshold: Gradient magnitude below which a part is
-            considered flat and excluded from directional analysis.
-        min_direction_gradient: Minimum gradient magnitude for a sloped part
-            to be trusted as carrying real directional information.
-        min_peak_area_fraction: Minimum fraction of a building's total sloped
-            area a histogram peak must represent to count as a genuine
-            roof direction.
-        opposite_tolerance_deg: Maximum deviation from exactly 180 degrees for
-            two peaks to be classified as ``"gable"``.
-        max_gap_deg: Maximum allowed angular gap between consecutive sorted
-            peaks (wrapping around) for a 4+-peak roof to be classified as
-            ``"hip"`` (i.e. peaks must reasonably cover all sides).
-        n_bins: Number of bins in the circular bearing histogram.
+        parts (gpd.GeoDataFrame): Output of :func:`building_height.roof_parts.roof_parts`
+            in a projected CRS; ``direction`` is a compass bearing.
+        building_id_column (str): Column identifying each part's building.
+        flat_gradient_threshold (float): Gradient below which a part is flat
+            and excluded from directional analysis.
+        min_direction_gradient (float): Minimum gradient for a part to carry
+            directional information.
+        min_peak_area_fraction (float): Minimum fraction of a building's sloped
+            area a histogram peak must hold to count as a roof direction.
+        opposite_tolerance_deg (float): Maximum deviation from 180 degrees for
+            two peaks to be ``"gable"``.
+        max_gap_deg (float): Maximum angular gap between consecutive peaks for
+            a 4+-peak roof to be ``"hip"``.
+        n_bins (int): Number of bins in the circular bearing histogram.
 
     Returns:
-        A ``pandas.DataFrame`` indexed like the unique ``building_id`` values,
-        with columns ``roof_type`` (one of ``"flat"``, ``"single_pitch"``,
-        ``"gable"``, ``"hip"``, ``"complex"``) and ``directions_deg`` (a list
-        of the surviving peak bearings, in degrees, empty for ``"flat"``).
+        pd.DataFrame: Indexed by building id, with ``roof_type`` (``"flat"``,
+            ``"single_pitch"``, ``"gable"``, ``"hip"`` or ``"complex"``) and
+            ``directions_deg`` (peak bearings in degrees).
     """
     parts = part_statistics(parts)
     results = []

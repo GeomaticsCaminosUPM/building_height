@@ -29,6 +29,7 @@ import geopandas as gpd
 import numpy as np
 import rasterio
 from rasterio.warp import Resampling, calculate_default_transform, reproject
+from building_height.preprocessing import area_of_interest
 
 # A real failure mode found by testing against a hillside neighborhood
 # next to a ravine: from_statistics' sliding-window ground percentile
@@ -48,12 +49,32 @@ TILE_URL_TEMPLATE = (
 
 
 def _tiles_covering_bounds(minlon: float, minlat: float, maxlon: float, maxlat: float) -> list[tuple[int, int]]:
+    """Return the 1x1 degree GLO-30 tiles covering a bounding box.
+
+    Args:
+        minlon (float): Minimum longitude.
+        minlat (float): Minimum latitude.
+        maxlon (float): Maximum longitude.
+        maxlat (float): Maximum latitude.
+
+    Returns:
+        list[tuple[int, int]]: ``(lat, lon)`` of each tile's SW corner.
+    """
     lon0, lon1 = math.floor(minlon), math.floor(maxlon)
     lat0, lat1 = math.floor(minlat), math.floor(maxlat)
     return [(lat, lon) for lat in range(lat0, lat1 + 1) for lon in range(lon0, lon1 + 1)]
 
 
 def _tile_url(lat: int, lon: int) -> str:
+    """Return the S3 URL of a GLO-30 tile.
+
+    Args:
+        lat (int): Latitude of the tile's SW corner.
+        lon (int): Longitude of the tile's SW corner.
+
+    Returns:
+        str: Tile URL.
+    """
     # Upper-case, unlike GHS-BUILT-H's tile names: S3 keys are
     # case-sensitive and the real bucket listing confirmed "N"/"S"/"E"/"W",
     # not "n"/"s"/"e"/"w" (a real bug caught by testing this against a
@@ -67,11 +88,19 @@ def _tile_url(lat: int, lon: int) -> str:
 def download_dsm(
     footprints: gpd.GeoDataFrame, cache_dir: Path, margin_deg: float = 0.02
 ) -> Path | None:
-    """Crops the Copernicus GLO-30 tile(s) covering the footprints' extent
-    to a local GeoTIFF (EPSG:4326), via a windowed read, not a full-tile
-    download. Returns None if no tile is published for this AOI (rare,
-    a handful of GLO-30 tiles are still withheld, see this dataset's own
-    AWS registry page)."""
+    """Crop the GLO-30 tile(s) covering the footprints to a local EPSG:4326 GeoTIFF.
+
+    Uses a windowed read, not a full-tile download, and reuses the cache.
+
+    Args:
+        footprints (gpd.GeoDataFrame): Footprints in EPSG:4326.
+        cache_dir (Path): Cache directory.
+        margin_deg (float): Margin added around the footprints' bounds, in degrees.
+
+    Returns:
+        Path | None: Path to the crop, or ``None`` if no tile is published
+            for this AOI (a few GLO-30 tiles are withheld).
+    """
     minlon, minlat, maxlon, maxlat = footprints.total_bounds
     minlon, minlat = minlon - margin_deg, minlat - margin_deg
     maxlon, maxlat = maxlon + margin_deg, maxlat + margin_deg
@@ -129,9 +158,16 @@ def download_dsm(
 
 
 def reproject_to_utm(src_path: Path, dst_path: Path, dst_crs) -> Path:
-    """Reprojects the (EPSG:4326) DSM crop to the footprints' own local
-    UTM CRS, since building_height's DTM/height methods expect a metric
-    resolution parameter and metric buffer/ring distances."""
+    """Reproject the EPSG:4326 DSM crop to a metric (UTM) CRS.
+
+    Args:
+        src_path (Path): Source raster path.
+        dst_path (Path): Output raster path.
+        dst_crs (pyproj.CRS): Target CRS.
+
+    Returns:
+        Path: ``dst_path``.
+    """
     with rasterio.open(src_path) as src:
         transform, width, height = calculate_default_transform(
             src.crs, dst_crs, src.width, src.height, *src.bounds
@@ -153,10 +189,16 @@ def reproject_to_utm(src_path: Path, dst_path: Path, dst_crs) -> Path:
 
 
 def _estimate_terrain_relief_m(dsm_path: Path, nodata: float | None) -> float:
-    """Rough proxy for how much real terrain relief (not building
-    height) is present across the whole AOI: max minus min elevation in
-    the DSM crop. Cheap (one array read, no DTM/height extraction), used
-    as a gate before running the slower building_height pipeline below.
+    """Estimate terrain relief as max minus min elevation of the DSM crop.
+
+    Cheap gate before running the slower building_height pipeline.
+
+    Args:
+        dsm_path (Path): DSM raster path.
+        nodata (float | None): Nodata value to ignore.
+
+    Returns:
+        float: Elevation range in metres, 0.0 if all nodata.
     """
     with rasterio.open(dsm_path) as src:
         array = src.read(1).astype(float)
@@ -186,22 +228,24 @@ def estimate_height_from_copernicus(
     resolution: tuple[float, float] = (30.0, 30.0),
     dtm_method: str = "from_statistics",
 ) -> "gpd.GeoDataFrame | None":
-    """Downloads Copernicus GLO-30 for the footprints' AOI and runs it
-    through building_height's own DTM + height pipeline. Returns a
-    GeoDataFrame with id, roof_elevation, ground_elevation,
-    building_height (30m-resolution, coarse, see this module's
-    docstring), or None if no DSM tile covers this AOI.
+    """Download Copernicus GLO-30 for the footprints and run building_height on it.
 
-    dtm_method: "from_statistics" (default) or "from_buildings".
-    "from_buildings" is the better method on a real high-resolution DSM
-    (see calibration/reference.py, and config.py's own comment on this),
-    but was tested directly against GLO-30 here and failed: its default
-    8m-wide footprint ring is thinner than one 30m pixel, so almost
-    every building fell back to interpolation and heights came out
-    negative and near-zero. "from_statistics"' much wider sliding
-    window matches this DSM's actual resolution and produced a plausible
-    distribution instead (tested: mean about 7m, all positive, on real
-    Santo Domingo footprints).
+    Args:
+        footprints (gpd.GeoDataFrame): Footprints with an ``id`` column, in EPSG:4326.
+        cache_dir (Path): Cache directory.
+        resolution (tuple[float, float]): ``(x, y)`` pixel size in metres.
+        dtm_method (str): ``"from_statistics"`` (default) or
+            ``"from_buildings"``. The latter failed on GLO-30: its 8m ring
+            is thinner than a 30m pixel, giving negative/near-zero heights.
+
+    Returns:
+        gpd.GeoDataFrame | None: ``id``, ``roof_elevation``,
+            ``ground_elevation`` and ``building_height`` (implausible values set
+            to NaN), or ``None`` if no tile covers the AOI or terrain relief
+            exceeds ``MAX_TRUSTED_TERRAIN_RELIEF_M``.
+
+    Raises:
+        ValueError: If ``dtm_method`` is unknown.
     """
     from building_height import dtm, height
     from building_height._raster import resolve_nodata, save_raster
@@ -216,7 +260,7 @@ def estimate_height_from_copernicus(
         reproject_to_utm(raw_path, utm_path, utm_crs)
 
     footprints_utm = footprints[["id", "geometry"]].to_crs(utm_crs).copy()
-    aoi = gpd.GeoSeries([footprints_utm.union_all().buffer(200)], crs=utm_crs)
+    aoi = area_of_interest(footprints_utm, margin=200, crs=utm_crs)
     nodata = resolve_nodata(str(utm_path))
 
     relief = _estimate_terrain_relief_m(utm_path, nodata)

@@ -20,6 +20,15 @@ from .._regularize import regularize
 
 
 def _weighted_mean_bearing(bearing_deg: np.ndarray, weights: np.ndarray) -> float:
+    """Weighted circular mean of bearings.
+
+    Args:
+        bearing_deg (np.ndarray): Bearings in degrees.
+        weights (np.ndarray): Per-bearing weights; uniform if they sum to ~0.
+
+    Returns:
+        float: Mean bearing in ``[0, 360)``, or ``NaN`` if empty.
+    """
     if len(bearing_deg) == 0:
         return float("nan")
     if weights.sum() <= 1e-9:
@@ -43,19 +52,19 @@ def vectorize_parts(
     """Vectorize every label in a segmented roof window into a part record.
 
     Args:
-        building_id: Identifier copied into every emitted record.
-        labels: Integer part labels from :func:`segment_roof`.
-        elevation: DSM elevation array, same shape as ``labels``.
-        magnitude: Gradient magnitude array, same shape as ``labels``.
-        bearing_deg: Gradient bearing array (degrees), same shape as ``labels``.
-        invalid: Boolean nodata mask, same shape as ``labels``.
-        footprint_bounds: ``(minx, miny, maxx, maxy)`` of the sampled window,
-            used to georeference the vectorized pixels.
-        simplify_tolerance: Passed to :func:`building_height._regularize.regularize`.
+        building_id (Any): Identifier copied into every emitted record.
+        labels (np.ndarray): Integer part labels from :func:`segment_roof`.
+        elevation (np.ndarray): DSM elevation array, same shape as ``labels``.
+        magnitude (np.ndarray): Gradient magnitude array, same shape as ``labels``.
+        bearing_deg (np.ndarray): Gradient bearing array (degrees), same shape as ``labels``.
+        invalid (np.ndarray): Boolean nodata mask, same shape as ``labels``.
+        footprint_bounds (tuple[float, float, float, float]): ``(minx, miny,
+            maxx, maxy)`` of the sampled window, used to georeference pixels.
+        simplify_tolerance (float): Passed to :func:`building_height._regularize.regularize`.
 
     Returns:
-        A list of ``{"building_id", "geometry", "height", "gradient",
-        "direction"}`` dicts, one per surviving part.
+        list[dict]: One ``{"building_id", "geometry", "height", "gradient",
+            "direction"}`` dict per surviving part.
     """
     transform = rio.transform.from_bounds(*footprint_bounds, labels.shape[1], labels.shape[0])
     mask = labels > 0

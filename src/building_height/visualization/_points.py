@@ -29,19 +29,18 @@ def add_point_layer(
     """Add a set of points to a folium map as a single-color, single-shape marker layer.
 
     Args:
-        fmap: Map to add the layer to.
-        points: GeoDataFrame of Point geometries with a ``value_column``.
-        name: Layer name shown in the layer control.
-        color: CSS color for every marker in this layer.
-        shape: ``"circle"``, ``"square"`` or ``"triangle"``.
-        value_column: Column shown in each marker's tooltip.
-        max_points: If ``points`` has more rows than this, a random subsample
-            is drawn purely to keep the page responsive -- the underlying
-            DTM still uses every point, only the map display is thinned.
-        show: Whether the layer starts visible.
+        fmap (folium.Map): Map to add the layer to.
+        points (gpd.GeoDataFrame): Point geometries with a ``value_column``.
+        name (str): Layer name shown in the layer control.
+        color (str): CSS color for every marker in this layer.
+        shape (str): ``"circle"``, ``"square"`` or ``"triangle"``.
+        value_column (str): Column shown in each marker's tooltip.
+        max_points (int): Above this many rows, a random subsample is shown
+            (display only) to keep the page responsive.
+        show (bool): Whether the layer starts visible.
 
     Returns:
-        The ``folium.FeatureGroup`` the markers were added to.
+        folium.FeatureGroup: The layer the markers were added to.
     """
     if len(points) > max_points:
         points = points.sample(max_points, random_state=0)

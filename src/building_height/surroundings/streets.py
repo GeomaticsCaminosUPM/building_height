@@ -39,29 +39,28 @@ def from_streets(
     """Estimate street slope and bearing near each footprint.
 
     Args:
-        dsm_path: Path to the DSM raster.
-        footprints: Building footprint polygons.
-        resolution: ``(x, y)`` sampling resolution in metres.
-        search_radius: Distance (metres) around each footprint within which
-            streets are considered.
-        street_buffer: Half-width (metres) of the DSM sampling strip around
-            each nearby street segment.
-        exclusion_buffer: Distance (metres) added around every footprint
-            before excluding it from the sampled area.
-        outlier_sigma: Residual outlier-rejection threshold for the plane fit,
-            see :func:`building_height._geometry.fit_plane_gradient`.
-        network_type: OSM street network type (default ``"drive"``).
-        nodata: Nodata sentinel in the DSM, or ``None`` to auto-resolve.
-        osm_extract_path: Optional path to reuse/write the raw OSM XML
-            extract downloaded for the street network, see
-            :func:`building_height._osm.download_osm_extract`. Defaults to
-            a deterministically-named file in the system temp directory.
+        dsm_path (str): Path to the DSM raster.
+        footprints (gpd.GeoDataFrame): Building footprint polygons.
+        resolution (tuple[float, float]): ``(x, y)`` sampling resolution in metres.
+        search_radius (float): Distance (metres) around each footprint within
+            which streets are considered.
+        street_buffer (float): Half-width (metres) of the DSM sampling strip
+            around each nearby street.
+        exclusion_buffer (float): Distance (metres) added around every
+            footprint before excluding it from the sampled area.
+        outlier_sigma (float): Residual outlier-rejection threshold for the
+            plane fit, see :func:`building_height._geometry.fit_plane_gradient`.
+        network_type (str): OSM street network type (default ``"drive"``).
+        nodata (float | None): Nodata sentinel in the DSM, or ``None`` to auto-resolve.
+        osm_extract_path (str | None): Path to reuse/write the raw OSM XML
+            extract, see :func:`building_height._osm.download_osm_extract`.
+            Defaults to a deterministically-named temp file.
 
     Returns:
-        A ``pandas.DataFrame`` indexed like ``footprints.index`` with columns
-        ``gradient`` (dimensionless slope) and ``direction`` (bearing in
-        degrees, clockwise from north, of steepest ascent). Rows with no
-        nearby street are ``NaN``.
+        pd.DataFrame: Indexed like ``footprints.index`` with columns
+            ``gradient`` (dimensionless slope) and ``direction`` (bearing in
+            degrees, clockwise from north, of steepest ascent). Rows with no
+            nearby street are ``NaN``.
     """
     nodata = resolve_nodata(dsm_path, nodata)
     dsm_crs = get_crs(dsm_path)

@@ -77,23 +77,36 @@ GHSL_GATE_MIN_GBA_BUILDINGS = 20
 
 
 def _empty_source(footprints: gpd.GeoDataFrame, source_name: str) -> pd.Series:
+    """Return an all-NaN source column indexed by footprint ``id``.
+
+    Args:
+        footprints (gpd.GeoDataFrame): Footprints with an ``id`` column.
+        source_name (str): Name of the returned Series.
+
+    Returns:
+        pd.Series: All-NaN Series indexed by ``id``.
+    """
     return pd.Series(np.nan, index=footprints["id"], name=source_name)
 
 
 def _run_source_safely(
     source_name: str, footprints: gpd.GeoDataFrame, fetch: Callable[[], pd.Series]
 ) -> pd.Series:
-    """Runs one source's fetch function in isolation: a failure here
-    (a network timeout, an unexpected server response, anything) must
-    not stop the other two sources from being tried. Logs the full
-    exception (so a real bug is still visible and debuggable) and falls
-    back to an all-NaN column for just this source, then applies the
-    same quality gate a normally-succeeding source goes through.
+    """Run one source's fetch function in isolation.
 
-    A single failing source used to crash the entire pipeline run
-    before this wrapper existed, losing whatever the other sources
-    would have produced too. That is the exact failure mode this
-    function exists to remove.
+    A failure (timeout, unexpected response, anything) must not stop the
+    other sources: the exception is logged and this source falls back to an
+    all-NaN column. Successful results go through the same quality gate.
+
+    Args:
+        source_name (str): Source column name, e.g. ``"height_gba"``.
+        footprints (gpd.GeoDataFrame): Footprints with an ``id`` column.
+        fetch (Callable[[], pd.Series]): Zero-argument callable returning the
+            source's per-building values indexed by ``id``.
+
+    Returns:
+        pd.Series: Values reindexed to ``footprints["id"]``, all-NaN on
+            failure or insufficient yield.
     """
     try:
         values = fetch()
@@ -111,10 +124,17 @@ def _run_source_safely(
 
 
 def _should_attempt_ghsl(gba: pd.Series) -> bool:
-    """Decides whether GHS-BUILT-H is even worth trying, using GBA's own
-    covered buildings as a cheap, real, local signal about this AOI's
-    building stock, instead of always running GHS-BUILT-H unconditionally.
-    See this module's GHSL_MIN_MEDIAN_HEIGHT_M for the reasoning."""
+    """Decide whether GHS-BUILT-H is worth trying, from GBA's covered buildings.
+
+    See ``GHSL_MIN_MEDIAN_HEIGHT_M`` for the reasoning.
+
+    Args:
+        gba (pd.Series): GBA per-building heights, NaN where not covered.
+
+    Returns:
+        bool: ``False`` if enough GBA buildings exist and their median is
+            below ``GHSL_MIN_MEDIAN_HEIGHT_M``, else ``True``.
+    """
     covered = gba.dropna()
     if len(covered) < GHSL_GATE_MIN_GBA_BUILDINGS:
         logger.info(
@@ -145,10 +165,10 @@ def _should_attempt_ghsl(gba: pd.Series) -> bool:
 def _collect_sources(
     footprints: gpd.GeoDataFrame, cache_dir: Path, config: PipelineConfig, apply_ghsl_gate: bool = True
 ) -> gpd.GeoDataFrame:
-    """Runs every enabled source against the footprint set in bounded-size
-    batches (config.source_chunk_size), under a capped GDAL raster block
-    cache (config.gdal_cache_max_mb), instead of against the whole input
-    at once.
+    """Run every enabled source in bounded-size batches under a capped GDAL cache.
+
+    Batches are ``config.source_chunk_size`` footprints, with GDAL's block
+    cache capped at ``config.gdal_cache_max_mb``.
 
     Both matter for memory, and were confirmed against a real run: a
     plain call against an ~85,650-row footprints subset (no caller-side
@@ -167,6 +187,15 @@ def _collect_sources(
     batch's results are merged back onto the *whole* footprints set
     exactly like the old single-shot call did: same columns, same row
     order, same dtypes, nothing observable changes for a caller.
+
+    Args:
+        footprints (gpd.GeoDataFrame): Footprints with ``id`` and ``geometry``.
+        cache_dir (Path): Root cache directory for downloaded data.
+        config (PipelineConfig): Pipeline configuration.
+        apply_ghsl_gate (bool): Whether to apply the GHS-BUILT-H gate.
+
+    Returns:
+        gpd.GeoDataFrame: Footprints with one column per source.
     """
     if len(footprints) <= config.source_chunk_size:
         with rasterio.Env(GDAL_CACHEMAX=config.gdal_cache_max_mb):
@@ -188,8 +217,8 @@ def _collect_sources(
 def _collect_sources_one_batch(
     footprints: gpd.GeoDataFrame, cache_dir: Path, config: PipelineConfig, apply_ghsl_gate: bool = True
 ) -> gpd.GeoDataFrame:
-    """Runs every enabled source against one batch of footprints, keeping
-    each as its own column, never silently averaged together here.
+    """Run every enabled source against one batch, one column per source.
+
     Tiered, not run unconditionally: GBA first, then GHS-BUILT-H only
     where GBA's own results suggest it is worth trying (see
     _should_attempt_ghsl), then Copernicus (which has its own terrain
@@ -200,13 +229,17 @@ def _collect_sources_one_batch(
     _run_source_safely): one source failing or coming back with too
     little coverage never removes the others.
 
-    apply_ghsl_gate: True for a normal run() on a city with no ground
-    truth, where the gate's job is to avoid wasting time on a source
-    likely to be unreliable here. False for calibrate_one_city(): a
-    reference city is exactly where this project wants to learn a
-    source's real bias in as many contexts as possible, including
-    borderline ones the gate would otherwise skip, so calibration always
-    samples every enabled source unconditionally.
+    Args:
+        footprints (gpd.GeoDataFrame): Footprints with ``id`` and ``geometry``.
+        cache_dir (Path): Root cache directory for downloaded data.
+        config (PipelineConfig): Pipeline configuration.
+        apply_ghsl_gate (bool): ``True`` for a normal run(); ``False`` for
+            calibrate_one_city(), which samples every enabled source
+            unconditionally to learn bias in as many contexts as possible.
+
+    Returns:
+        gpd.GeoDataFrame: Footprints with ``height_gba``, ``height_ghsl`` and
+            ``height_public_dsm`` columns.
     """
     result = footprints.copy()
 
@@ -235,6 +268,11 @@ def _collect_sources_one_batch(
     result = result.merge(ghsl, left_on="id", right_index=True, how="left")
 
     def _fetch_copernicus() -> pd.Series:
+        """Copernicus-derived heights.
+
+        Returns:
+            pd.Series: Heights indexed by footprint ``id``.
+        """
         copernicus = estimate_height_from_copernicus(
             footprints, cache_dir / "copernicus", dtm_method=config.copernicus_dtm_method
         )
@@ -252,8 +290,13 @@ def _collect_sources_one_batch(
 
 
 class ReferenceCity:
-    """One reference city's inputs for calibrate(): a real local DSM and
-    the footprints it covers."""
+    """One reference city's inputs for calibrate(): a local DSM and its footprints.
+
+    Args:
+        city (str): City name.
+        dsm_path (str | Path): Path to the local DSM.
+        footprints_path (str | Path): Path to the footprints it covers.
+    """
 
     def __init__(self, city: str, dsm_path: str | Path, footprints_path: str | Path):
         self.city = city
@@ -264,10 +307,19 @@ class ReferenceCity:
 def calibrate_one_city(
     reference: ReferenceCity, cache_dir: Path, config: PipelineConfig
 ) -> dict[str, SourceErrorModel]:
-    """Fits one SourceErrorModel per enabled source, in a single
-    reference city. Not ready to use in fusion.py on its own, see
-    calibrate() and pool_across_reference_cities: this is deliberately
-    just one city's measurement."""
+    """Fit one SourceErrorModel per source in a single reference city.
+
+    Not ready for fusion on its own: pool with calibrate() /
+    pool_across_reference_cities.
+
+    Args:
+        reference (ReferenceCity): Reference city inputs.
+        cache_dir (Path): Root cache directory for downloaded data.
+        config (PipelineConfig): Pipeline configuration.
+
+    Returns:
+        dict[str, SourceErrorModel]: Per-source error models, keyed by column.
+    """
     footprints = load_footprints(reference.footprints_path)
     ref_heights = run_reference_building_height(reference.dsm_path, footprints)
     sources = _collect_sources(footprints, cache_dir, config, apply_ghsl_gate=False)
@@ -281,13 +333,19 @@ def calibrate_one_city(
 def calibrate(
     reference_cities: list[ReferenceCity], cache_dir: Path, config: PipelineConfig | None = None
 ) -> dict[str, SourceErrorModel]:
-    """Fits and pools SourceErrorModel objects across every given
-    reference city. With a single reference city (this project's
-    current state), every source's bias comes back at 0.0 (see
-    pool_across_reference_cities): real variance is still used for
-    fusion weighting, but no unvalidated single-city bias is applied.
-    Add more structurally different reference cities over time to
-    actually validate (or reject) a bias, not just to have more data.
+    """Fit and pool SourceErrorModel objects across all reference cities.
+
+    With a single reference city every source's bias is 0.0 (see
+    pool_across_reference_cities): variance is still used for weighting,
+    but no unvalidated single-city bias is applied.
+
+    Args:
+        reference_cities (list[ReferenceCity]): Reference cities to calibrate on.
+        cache_dir (Path): Root cache directory for downloaded data.
+        config (PipelineConfig | None): Pipeline configuration (default if ``None``).
+
+    Returns:
+        dict[str, SourceErrorModel]: Pooled per-source error models.
     """
     config = config or PipelineConfig()
     per_city = [calibrate_one_city(ref, cache_dir, config) for ref in reference_cities]
@@ -309,10 +367,24 @@ def calibrate(
 
 
 def save_error_models(models: dict[str, SourceErrorModel], path: Path) -> None:
+    """Save error models as JSON.
+
+    Args:
+        models (dict[str, SourceErrorModel]): Per-source error models.
+        path (Path): Output JSON path.
+    """
     path.write_text(json.dumps({k: asdict(v) for k, v in models.items()}, indent=2, default=list))
 
 
 def load_error_models(path: Path) -> dict[str, SourceErrorModel]:
+    """Load error models saved by save_error_models().
+
+    Args:
+        path (Path): JSON file path.
+
+    Returns:
+        dict[str, SourceErrorModel]: Per-source error models.
+    """
     raw = json.loads(path.read_text())
     return {k: SourceErrorModel(**{**v, "reference_cities": tuple(v["reference_cities"])}) for k, v in raw.items()}
 
@@ -324,10 +396,21 @@ def run(
     error_models: dict[str, SourceErrorModel],
     config: PipelineConfig | None = None,
 ) -> gpd.GeoDataFrame:
-    """Runs the full pipeline for a city, with a previously calibrated
-    error model applied (see calibrate() and save_error_models()).
-    Writes buildings_height.gpkg/csv and quality_report.md to
-    output_dir, and returns the fused result."""
+    """Run the full pipeline for a city with previously calibrated error models.
+
+    Writes ``buildings_height.gpkg``/``.csv`` and ``quality_report.md`` to
+    ``output_dir``.
+
+    Args:
+        footprints_path (str | Path): Path to the footprint layer.
+        output_dir (Path): Output directory.
+        cache_dir (Path): Root cache directory for downloaded data.
+        error_models (dict[str, SourceErrorModel]): Calibrated per-source models.
+        config (PipelineConfig | None): Pipeline configuration (default if ``None``).
+
+    Returns:
+        gpd.GeoDataFrame: Footprints with per-source and fused height columns.
+    """
     config = config or PipelineConfig()
     footprints = load_footprints(footprints_path)
 

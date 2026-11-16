@@ -33,17 +33,24 @@ theme:
 nav:
   - Home: index.md
   - Methodology: methodology.md
-  - Example: example.md
+  - Examples:
+      - examples/index.md
+      - Drone DSM, Santo Domingo: examples/drone_santo_domingo.ipynb
   - API reference:
       - api/index.md
       - dtm: api/dtm.md
       - height: api/height.md
+      - pipeline: api/pipeline.md
+      - global_dem: api/global_dem.md
+      - preprocessing: api/preprocessing.md
+      - validation: api/validation.md
       - roof_parts: api/roof_parts.md
       - roof_gradient: api/roof_gradient.md
       - surroundings: api/surroundings.md
       - slenderness: api/slenderness.md
       - defaults: api/defaults.md
       - visualization: api/visualization.md
+      - remote: api/remote.md
 
 markdown_extensions:
   - admonition
@@ -67,11 +74,16 @@ extra_javascript:
 
 plugins:
   - search
+  - mkdocs-jupyter:
+      execute: false        # notebooks are committed with their outputs
+      include_source: true  # download button for the .ipynb
   - mkdocstrings:
       handlers:
         python:
           options:
             docstring_style: google
+            docstring_options:
+              returns_named_value: false
             show_source: true
             show_root_heading: true
             show_root_full_path: false

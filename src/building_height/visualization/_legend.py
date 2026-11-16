@@ -19,14 +19,14 @@ def legend_html(div_id: str, caption: str, colormap: LinearColormap, visible: bo
     """Render a positioned, id-tagged gradient-bar legend as a raw HTML string.
 
     Args:
-        div_id: Unique DOM id for the legend's container div.
-        caption: Legend title shown above the gradient bar.
-        colormap: Colormap the gradient bar and min/max labels are drawn from.
-        visible: Initial CSS visibility (``display: block`` vs ``none``).
-        n_stops: Number of color samples used to build the CSS gradient.
+        div_id (str): Unique DOM id for the legend's container div.
+        caption (str): Legend title shown above the gradient bar.
+        colormap (LinearColormap): Colormap the gradient bar and min/max labels are drawn from.
+        visible (bool): Initial CSS visibility (``display: block`` vs ``none``).
+        n_stops (int): Number of color samples used to build the CSS gradient.
 
     Returns:
-        A standalone ``<div>...</div>`` HTML snippet, fixed-positioned bottom-left.
+        str: A standalone ``<div>...</div>`` HTML snippet, fixed-positioned bottom-left.
     """
     stops = np.linspace(colormap.vmin, colormap.vmax, n_stops)
     gradient = ", ".join(colormap(v) for v in stops)

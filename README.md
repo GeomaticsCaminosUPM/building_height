@@ -12,11 +12,12 @@ heights, structural roof segmentation, roof-pitch classification, ground
 slope around each building, and building slenderness:
 
 ```
-DSM ──┬──> dtm.from_streets / dtm.from_statistics / dtm.from_buildings ──> DTM
+DSM ──┬──> dtm.from_streets / from_statistics / from_buildings / from_global ──> DTM
       │                                                 │
       └────────────────────┬────────────────────────────┘
                             v
-                  height.building_height  ──> building_height, roof_elevation, ground_elevation
+                  height.height_statistics / building_height ──> height, roof_elevation, ground_elevation
+                  (pipeline.drone_heights runs every DTM method + heights in one call)
                             │
       DSM ──> roof_parts.roof_parts ──> per-part polygons, height, gradient, direction (bearing)
                             │
@@ -57,8 +58,12 @@ OSM API directly (`building_height._osm`), not the Overpass API.
 
 | Module | Purpose |
 |---|---|
-| `building_height.dtm` | Terrain extraction from the DSM: `from_streets`, `from_statistics`, `from_buildings` (requires footprints; estimates each building's ground elevation from its own footprint ring). |
-| `building_height.height` | Robust building height per footprint. |
+| `building_height.dtm` | DTM, four methods: `from_streets` (OSM streets), `from_statistics` (200 m moving 5th percentile), `from_buildings` (ring around each footprint), `from_global` (FABDEM aligned to the DSM). |
+| `building_height.height` | Building height per footprint (`height_statistics`: per-pixel `DSM - DTM` stats). |
+| `building_height.pipeline` | Run the four DTM methods and heights in one call (`drone_heights`). |
+| `building_height.global_dem` | Download global DEMs: FABDEM, GEDTM30, Copernicus GLO-30. |
+| `building_height.preprocessing` | Warp a drone DSM to a UTM working copy (`prepare_dsm`). |
+| `building_height.validation` | Compare heights with a floor survey / reference height. |
 | `building_height.roof_parts` | Roof segmentation into structural parts. |
 | `building_height.roof_gradient` | Per-part and whole-roof inclination/pitch classification. |
 | `building_height.surroundings` | Ground slope and bearing around a building (`from_streets`, `from_local_terrain`). |
@@ -90,7 +95,7 @@ uv run building-height-remote run --config path/to/config.yaml
 
 See [`src/building_height/remote/config.py`](src/building_height/remote/config.py) for
 every config option, and
-[`examples/data/example_remote_config.yaml`](examples/data/example_remote_config.yaml)
+[`examples/remote_heights/config.yaml`](examples/remote_heights/config.yaml)
 for an annotated, illustrative config (point its placeholder paths at your own
 footprints and a reference city with a real DSM). Not imported by the core
 package, so a city with a real DSM never depends on it.
@@ -108,21 +113,20 @@ uv run mkdocs serve   # live-reloading local preview at http://127.0.0.1:8000
 uv run mkdocs build   # static site output to site/
 ```
 
-## Example
+## Examples
 
-[`examples/santo_domingo.py`](examples/santo_domingo.py) /
-[`examples/santo_domingo.ipynb`](examples/santo_domingo.ipynb) download the
-real OSM street network for the area (sample data in `examples/data/`) and
-compare building height computed against all three DTM methods
-(`from_streets`, `from_statistics`, `from_buildings`), rendering the
-comparison — plus each method's DTM ground seed points — with
-`building_height.visualization.height_comparison_map`. See
-[`docs/example.md`](docs/example.md) for details.
+One folder per example under [`examples/`](examples/), each with its own data,
+a notebook (rendered in the docs) and a README.
+
+| Example | Content |
+|---|---|
+| [`drone_santo_domingo/`](examples/drone_santo_domingo/) | Drone DSM of Ensanche Quisqueya → a DTM with each of the four methods → per-footprint heights, compared with GBA and a field survey of floors |
+| [`remote_heights/`](examples/remote_heights/) | Annotated config for the `building-height-remote` CLI |
 
 ```bash
-uv sync --extra visualization
-uv run python examples/santo_domingo.py
-# or open examples/santo_domingo.ipynb in Jupyter
+uv sync --extra remote --extra visualization
+uv run --with jupyterlab jupyter lab examples/drone_santo_domingo/drone_santo_domingo.ipynb
+# or: uv run python examples/drone_santo_domingo/drone_santo_domingo.py
 ```
 
 ## Tests
@@ -133,5 +137,5 @@ uv run pytest tests/ -v
 ```
 
 The suite runs entirely on small synthetic DSM rasters/footprints generated
-in-memory (no network access, no dependency on `examples/data/`), one test
+in-memory (no network access, no dependency on `examples/`), one test
 file per package module.

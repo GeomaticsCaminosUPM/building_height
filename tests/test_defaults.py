@@ -17,7 +17,8 @@ def test_exclusion_defaults():
 
 def test_dtm_method_specific_defaults():
     assert defaults.DTMStreets.NETWORK_TYPE == "drive"
-    assert defaults.DTMStatistics.STRIDE < defaults.DTMStatistics.CHUNK_SIZE
+    assert defaults.DTMStatistics.GRID_SPACING < defaults.DTMStatistics.WINDOW_SIZE
+    assert defaults.DTMGlobal.SOURCE == "fabdem"
     assert defaults.DTMBuildings.INNER_BUFFER < defaults.DTMBuildings.OUTER_BUFFER
 
 

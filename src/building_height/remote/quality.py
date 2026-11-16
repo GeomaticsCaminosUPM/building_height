@@ -37,21 +37,18 @@ MIN_YIELD_FRACTION = 0.10
 def assess_source_yield(
     values: pd.Series, source_name: str, min_yield_fraction: float = MIN_YIELD_FRACTION
 ) -> pd.Series:
-    """Checks a source's real (non-NaN) yield across a city's footprints.
+    """Check a source's real (non-NaN) yield across a city's footprints.
 
     Args:
-        values: the source's raw per-building values, indexed like the
-            footprints, NaN where no value was obtained or it failed a
-            plausibility check upstream.
-        source_name: for the log message, e.g. "height_public_dsm".
-        min_yield_fraction: below this fraction, the whole source is
-            disabled for this run (see this module's docstring).
+        values (pd.Series): The source's raw per-building values, indexed
+            like the footprints, NaN where no value was obtained.
+        source_name (str): Name for the log message, e.g. ``"height_public_dsm"``.
+        min_yield_fraction (float): Below this fraction, the whole source is
+            disabled for this run.
 
     Returns:
-        values unchanged if the yield is acceptable, otherwise an
-        all-NaN Series of the same shape, with a warning logged
-        explaining exactly why (the actual fraction and the threshold,
-        not just "something went wrong").
+        pd.Series: ``values`` unchanged if the yield is acceptable, otherwise
+            an all-NaN Series of the same shape (with a warning logged).
     """
     n_total = len(values)
     n_valid = int(values.notna().sum())

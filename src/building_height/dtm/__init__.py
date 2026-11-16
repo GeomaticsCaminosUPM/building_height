@@ -36,7 +36,8 @@ of ground estimation rather than merely excluding them.
 """
 
 from .buildings import from_buildings
+from .global_dtm import estimate_vertical_offset, from_global
 from .statistics import from_statistics
 from .streets import from_streets
 
-__all__ = ["from_streets", "from_statistics", "from_buildings"]
+__all__ = ["from_streets", "from_statistics", "from_buildings", "from_global", "estimate_vertical_offset"]

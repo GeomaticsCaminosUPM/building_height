@@ -45,27 +45,19 @@ from scipy import stats
 
 @dataclass(frozen=True)
 class SourceErrorModel:
-    """A single source's calibrated error statistics, ready to use in
-    fusion.py.
+    """A single source's calibrated error statistics, ready to use in fusion.py.
 
     Attributes:
-        source: column name this model was fit for (e.g. "height_ghsl").
-        n_reference_buildings: how many buildings the fit is based on,
-            summed across every reference city that contributed. A
-            real, inspectable sample size, not hidden.
-        bias: mean(estimate - true), already gated by
-            pool_across_reference_cities: 0.0 unless confirmed
-            consistent across 2+ reference cities. Never a single,
-            unvalidated city's number.
-        variance: variance of (estimate - true). Used for this source's
-            weight in fusion.py regardless of whether bias was
-            validated, a source's noise level is informative on its
-            own even when its direction of bias is not trusted yet.
-        reference_cities: which cities' comparisons went into this
-            model, carried through so a user can judge how much to
-            trust it.
-        confidence: a plain, inspectable label, not just a number that
-            looks more certain than the data supports:
+        source (str): Column name this model was fit for (e.g. ``"height_ghsl"``).
+        n_reference_buildings (int): Buildings the fit is based on, summed
+            across contributing reference cities.
+        bias (float): ``mean(estimate - true)``, 0.0 unless confirmed
+            consistent across 2+ reference cities.
+        variance (float): Variance of ``(estimate - true)``; used for fusion
+            weighting even when bias is not applied.
+        reference_cities (tuple[str, ...]): Cities whose comparisons went
+            into this model.
+        confidence (str): Inspectable label:
             - "multi_city_validated": 2+ reference cities measured this
               source's bias and agreed (see pool_across_reference_cities),
               bias is applied.
@@ -93,6 +85,7 @@ class SourceErrorModel:
 
     @property
     def stderr(self) -> float:
+        """float: Standard deviation of the error, ``sqrt(variance)``."""
         return float(np.sqrt(self.variance))
 
 
@@ -120,20 +113,23 @@ HETEROGENEITY_P_THRESHOLD = 0.10
 def fit_error_model(
     comparison: pd.DataFrame, source_column: str, reference_column: str, reference_city: str
 ) -> SourceErrorModel:
-    """Fits bias/variance for one source against the reference column,
-    in a single reference city. Not ready to use in fusion.py on its
-    own, see pool_across_reference_cities: this is deliberately just
-    the per-city measurement, before the cross-city agreement check
-    that decides whether its bias may actually be applied.
+    """Fit bias/variance for one source against the reference in a single city.
+
+    Not ready for fusion on its own: pool_across_reference_cities decides
+    whether the bias may be applied.
 
     Args:
-        comparison: a DataFrame with both source_column and
-            reference_column populated for at least some rows (others
-            are dropped here, not imputed).
-        source_column: e.g. "height_ghsl", "height_gba", "height_public_dsm".
-        reference_column: the reference tier's column, e.g. "height_reference".
-        reference_city: name of the single reference city this fit is
-            based on.
+        comparison (pd.DataFrame): Table with ``source_column`` and
+            ``reference_column``; rows missing either are dropped.
+        source_column (str): E.g. ``"height_ghsl"``, ``"height_gba"``,
+            ``"height_public_dsm"``.
+        reference_column (str): Reference column, e.g. ``"height_reference"``.
+        reference_city (str): Name of the reference city.
+
+    Returns:
+        SourceErrorModel: ``"single_reference_city"`` model, or an
+            ``"uncalibrated_fallback"`` one if fewer than
+            ``MIN_BUILDINGS_TO_FIT`` buildings overlap.
     """
     paired = comparison[[source_column, reference_column]].dropna()
     n = len(paired)
@@ -169,32 +165,23 @@ def fit_error_model(
 
 
 def pool_across_reference_cities(city_models: list[SourceErrorModel]) -> SourceErrorModel:
-    """Combines one source's per-city SourceErrorModel fits (see
-    fit_error_model) into the single model fusion.py actually uses,
-    deciding whether the bias may be applied at all.
+    """Pool one source's per-city fits into the model fusion.py uses.
+
+    Decides whether the bias may be applied at all.
 
     Args:
-        city_models: one SourceErrorModel per reference city that had
-            enough overlapping buildings to fit this source at all
-            (already excludes cities below MIN_BUILDINGS_TO_FIT, i.e.
-            excludes models with confidence == "uncalibrated_fallback",
-            except see the 0-city case below).
+        city_models (list[SourceErrorModel]): One fit per reference city
+            (see fit_error_model); ``"uncalibrated_fallback"`` fits are ignored.
 
     Returns:
-        - 0 usable cities: an uncalibrated_fallback model.
-        - Exactly 1 usable city: that city's variance is kept, but its
-          bias is zeroed out and confidence is "single_reference_city":
-          real data, not enough of it to trust the bias's direction
-          outside that one city.
-        - 2+ usable cities: a heterogeneity test (the same Cochran's Q
-          logic fusion.py uses for per-building source agreement,
-          applied here to per-city bias agreement instead) decides
-          whether the cities' bias estimates are consistent with a
-          single common bias. If they agree, an inverse-variance-weighted
-          pooled bias is applied ("multi_city_validated"). If they do
-          not, the bias is rejected (kept at 0.0), and confidence is
-          "bias_rejected_inconsistent", a stronger, more specific signal
-          than just having too little data.
+        SourceErrorModel: The pooled model:
+
+            - 0 usable cities: ``"uncalibrated_fallback"``.
+            - 1 usable city: its variance, bias zeroed, ``"single_reference_city"``.
+            - 2+ usable cities: a Cochran's Q test on the per-city biases. If
+              consistent, the inverse-variance-weighted pooled bias is applied
+              (``"multi_city_validated"``); otherwise bias is 0.0
+              (``"bias_rejected_inconsistent"``).
     """
     usable = [m for m in city_models if m.confidence != "uncalibrated_fallback"]
 

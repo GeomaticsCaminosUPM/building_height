@@ -4,10 +4,18 @@ This package turns a raw Digital Surface Model (DSM) plus building footprint
 polygons into a set of per-building attributes commonly needed in urban and
 seismic-risk analysis:
 
-- :mod:`building_height.dtm` -- Digital Terrain Model (bare-earth) extraction
-  from the DSM, via two independent methods: sampling OpenStreetMap streets
-  (:func:`building_height.dtm.from_streets`) or automatic, purely
-  statistical ground-pixel detection (:func:`building_height.dtm.from_statistics`).
+- :mod:`building_height.dtm` -- Digital Terrain Model (bare-earth) extraction,
+  four independent methods: (1) sampling the DSM along OpenStreetMap streets
+  away from footprints (:func:`building_height.dtm.from_streets`), (2) a
+  moving-window low percentile of the DSM around every pixel
+  (:func:`building_height.dtm.from_statistics`), (3) a ring around each
+  footprint (:func:`building_height.dtm.from_buildings`) and (4) a free
+  global bare-earth DTM vertically aligned to the DSM
+  (:func:`building_height.dtm.from_global`).
+- :mod:`building_height.global_dem` -- download crops of free global
+  elevation models (FABDEM, GEDTM30, Copernicus GLO-30).
+- :mod:`building_height.preprocessing` -- warp a raw drone DSM to a
+  projected, metric working copy (:func:`building_height.preprocessing.prepare_dsm`).
 - :mod:`building_height.height` -- robust building height (roof elevation
   minus ground elevation) per footprint, resistant to antennas, multi-part
   roofs and footprint-edge mixed pixels (:func:`building_height.height.building_height`).
@@ -39,6 +47,6 @@ metric (UTM) coordinate reference system, never a raw mathematical angle.
 See each module's docstring for the underlying methodology and formulas.
 """
 
-from . import defaults, dtm, height, roof_gradient, roof_parts, slenderness, surroundings
+from . import defaults, dtm, global_dem, height, preprocessing, roof_gradient, roof_parts, slenderness, surroundings
 
-__all__ = ["dtm", "height", "roof_gradient", "roof_parts", "slenderness", "surroundings", "defaults"]
+__all__ = ["dtm", "global_dem", "height", "preprocessing", "roof_gradient", "roof_parts", "slenderness", "surroundings", "defaults"]

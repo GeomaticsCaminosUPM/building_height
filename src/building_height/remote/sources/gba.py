@@ -76,9 +76,20 @@ _ENTRY_RE = re.compile(
 
 
 def _decode_pluscode(prefix8: str, suffix: str) -> tuple[float, float]:
-    """Decodes a 10-significant-digit Open Location Code (Plus Code) to
-    its grid cell's SW corner (lat, lon). See this module's docstring
-    for why 10 digits, not 8."""
+    """Decode a 10-digit Plus Code to the centre ``(lat, lon)`` of its cell.
+
+    The centre, not the SW corner: a 10-digit cell is ~14 m, and the corner
+    displaced every GBA point ~7 m south-west of its building (on Ensanche
+    Quisqueya, Santo Domingo, GBA points inside a footprint rose from 44%
+    to ~59% with the cell centre).
+
+    Args:
+        prefix8 (str): The 8-character Plus Code prefix.
+        suffix (str): The refinement suffix; only its first 2 characters are used.
+
+    Returns:
+        tuple[float, float]: ``(lat, lon)`` of the cell centre.
+    """
     code10 = prefix8 + suffix[:2]
     lat, lon = -90.0, -180.0
     lat_res, lon_res = 400.0, 400.0
@@ -90,10 +101,19 @@ def _decode_pluscode(prefix8: str, suffix: str) -> tuple[float, float]:
         else:
             lon_res /= 20
             lon += digit * lon_res
-    return lat, lon
+    return lat + lat_res / 2, lon + lon_res / 2
 
 
 def _tile_name_for_point(lat: float, lon: float) -> str:
+    """Return the name of the 5x5 degree GBA tile containing a point.
+
+    Args:
+        lat (float): Latitude in degrees.
+        lon (float): Longitude in degrees.
+
+    Returns:
+        str: Tile name, e.g. ``"w070_n20_w065_n15"``.
+    """
     lon_min = math.floor(lon / 5) * 5
     lat_max = math.ceil(lat / 5) * 5
     lon_max = lon_min + 5
@@ -107,15 +127,40 @@ def _tile_name_for_point(lat: float, lon: float) -> str:
     lat_min = max(lat_min, -90)
 
     def fmt_lon(v: int) -> str:
+        """Format a longitude as ``e``/``w`` plus 3 digits.
+
+        Args:
+            v (int): Degrees.
+
+        Returns:
+            str: Formatted value.
+        """
         return f"{'e' if v >= 0 else 'w'}{abs(v):03d}"
 
     def fmt_lat(v: int) -> str:
+        """Format a latitude as ``n``/``s`` plus 2 digits.
+
+        Args:
+            v (int): Degrees.
+
+        Returns:
+            str: Formatted value.
+        """
         return f"{'n' if v >= 0 else 's'}{abs(v):02d}"
 
     return f"{fmt_lon(lon_min)}_{fmt_lat(lat_max)}_{fmt_lon(lon_max)}_{fmt_lat(lat_min)}"
 
 
 def _find_continent(tile_name: str, session: requests.Session) -> str | None:
+    """Find which continent folder of the GBA dataset holds a tile.
+
+    Args:
+        tile_name (str): GBA tile name.
+        session (requests.Session): HTTP session.
+
+    Returns:
+        str | None: Continent folder name, or ``None`` if not found.
+    """
     for continent in CONTINENTS:
         try:
             resp = request_with_retry(
@@ -139,17 +184,39 @@ def _find_continent(tile_name: str, session: requests.Session) -> str | None:
 
 
 def _tiles_covering_bounds(minlon: float, minlat: float, maxlon: float, maxlat: float) -> set[str]:
+    """Return the GBA tiles touched by a bounding box's corners.
+
+    Args:
+        minlon (float): Minimum longitude.
+        minlat (float): Minimum latitude.
+        maxlon (float): Maximum longitude.
+        maxlat (float): Maximum latitude.
+
+    Returns:
+        set[str]: Tile names.
+    """
     corners = [(minlat, minlon), (minlat, maxlon), (maxlat, minlon), (maxlat, maxlon)]
     return {_tile_name_for_point(lat, lon) for lat, lon in corners}
 
 
 def _download_tile(tile_name: str, cache_dir: Path, session: requests.Session) -> Path | None:
-    """Downloads one GBA tile (up to about 1.5GB). Retried up to
-    DEFAULT_MAX_ATTEMPTS times on a transient failure (a dropped
-    connection partway through a multi-hundred-MB streamed download is
-    a real risk, not a hypothetical one), deleting any partial file
-    between attempts so a retry always starts clean rather than
-    resuming into a corrupt file."""
+    """Download one GBA tile (up to about 1.5GB), reusing the cache.
+
+    Retried up to ``DEFAULT_MAX_ATTEMPTS`` times, deleting any partial file
+    between attempts.
+
+    Args:
+        tile_name (str): GBA tile name.
+        cache_dir (Path): Tile cache directory.
+        session (requests.Session): HTTP session.
+
+    Returns:
+        Path | None: Path to the downloaded JSON, or ``None`` if the tile
+            is not in any continent folder.
+
+    Raises:
+        requests.exceptions.RequestException: If every attempt fails.
+    """
     dest = cache_dir / f"{tile_name}.json"
     if dest.exists():
         return dest
@@ -190,6 +257,18 @@ def _download_tile(tile_name: str, cache_dir: Path, session: requests.Session) -
 def _extract_points_in_bbox(
     tile_path: Path, minlon: float, minlat: float, maxlon: float, maxlat: float
 ) -> list[dict]:
+    """Stream a GBA tile and extract the Google-sourced points inside a bounding box.
+
+    Args:
+        tile_path (Path): Path to the GBA tile JSON.
+        minlon (float): Minimum longitude.
+        minlat (float): Minimum latitude.
+        maxlon (float): Maximum longitude.
+        maxlat (float): Maximum latitude.
+
+    Returns:
+        list[dict]: Points as ``{"lat", "lon", "height"}`` dicts.
+    """
     chunk_size = 64 * 1024 * 1024
     overlap = 200
     tail = ""
@@ -215,13 +294,20 @@ def sample_gba_height(
     min_plausible_height_m: float = 1.5,
     max_plausible_height_m: float = 100.0,
 ) -> pd.Series:
-    """Matches each footprint to the nearest GBA Google-sourced building
-    point within match_distance_m, returning its reported height.
+    """Match each footprint to the nearest GBA building point and return its height.
 
-    A large download is a real, expected cost the first time a given
-    5x5 degree tile is needed (up to roughly 1.5GB), cached afterward by
-    tile name. Callers should gate this behind
-    config.PipelineConfig.use_gba, off by default for licensing reasons.
+    The first use of a 5x5 degree tile downloads up to ~1.5GB, cached by
+    tile name. Gate behind ``PipelineConfig.use_gba`` (CC BY-NC license).
+
+    Args:
+        footprints (gpd.GeoDataFrame): Footprints with an ``id`` column, in EPSG:4326.
+        cache_dir (Path): Tile cache directory.
+        match_distance_m (float): Max centroid-to-point distance for a match.
+        min_plausible_height_m (float): GBA heights below this are discarded.
+        max_plausible_height_m (float): GBA heights above this are discarded.
+
+    Returns:
+        pd.Series: Height in metres indexed by ``id``, NaN where unmatched.
     """
     minlon, minlat, maxlon, maxlat = footprints.total_bounds
     pad = 0.01

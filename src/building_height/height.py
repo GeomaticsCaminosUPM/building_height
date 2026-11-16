@@ -1,75 +1,23 @@
-"""Building height estimation from a DSM/DTM pair and footprint polygons.
+"""Building height per footprint from a DSM/DTM pair.
 
-Building height is computed, per footprint, as::
+Two ways:
 
-    height = roof_elevation - ground_elevation
+- :func:`height_statistics` (used by :mod:`building_height.pipeline`):
+  ``DSM - DTM`` pixel by pixel inside each footprint, then a robust
+  statistic of those values. Correct on sloping ground.
+- :func:`building_height`: ``roof_elevation - ground_elevation``, with the
+  roof from the DSM inside the footprint (:func:`roof_elevation`) and the
+  ground from the DTM in a ring around it (:func:`ground_elevation`).
 
-where ``roof_elevation`` is a robust statistic of the DSM sampled inside the
-footprint and ``ground_elevation`` is the DTM sampled around the footprint.
-Both statistics have to be robust against real, systematic contamination
-sources rather than simple max/min:
+Robust statistic (``height`` / ``roof_elevation``): erode the footprint by
+``edge_buffer`` (drops edge pixels), histogram the values in ``bins``
+equal-width bins, keep bins with at least ``min_pixel_fraction`` of the
+pixels, and return the median of the pixels in the **highest** kept bin.
+This ignores antennas, water tanks, courtyards and edge noise, and returns
+the main top roof level.
 
-Why not just take the DSM maximum inside the footprint?
----------------------------------------------------------
-- **Multi-part roofs**: a single footprint polygon commonly covers a building
-  with several roof planes at different elevations (a stepped massing, a
-  lower annex, a courtyard). The *true* roof height a designer or hazard
-  model cares about is the elevation of the dominant, structurally
-  significant roof plane, not necessarily its single highest pixel.
-- **Antennas, chimneys, rooftop equipment**: these produce a handful of very
-  high DSM pixels that are not "the building height".
-- **Footprint/DSM misregistration at the edges**: pixels straddling the
-  footprint boundary are frequently a blend of wall/roof and ground/adjacent
-  surface reflectance (mixed pixels), or fall on the building's own shadow,
-  and bias any simple statistic. Some footprints also include ground-level
-  courtyards or setback plazas that are genuinely low, not "part of the roof".
-
-The approach implemented here (:func:`roof_elevation`) is:
-
-1. **Erode the footprint** inward by ``edge_buffer`` metres before sampling,
-   discarding boundary-mixed pixels entirely.
-2. Build a histogram of the surviving DSM pixels and find its local modes
-   (``scipy.signal.find_peaks``) -- each mode is interpreted as a distinct
-   "plateau" of the roof (a structural part or an artifact cluster).
-3. Reject modes/peaks that do not span at least ``min_pixel_fraction`` of the
-   sampled pixels: an antenna, a chimney or a handful of noisy edge pixels
-   will not accumulate enough pixels to form such a mode, while a genuine
-   secondary roof part will.
-4. Take the **highest surviving mode** as the roof elevation (median of the
-   pixels within that histogram bin, for robustness to noise inside the mode
-   itself).
-
-Ground elevation (:func:`ground_elevation`) is sampled from the DTM in a ring
-around the footprint (footprint buffered outward by ``buffer``, minus the
-footprint itself) rather than from directly beneath the building, because the
-DTM has no real data there anyway -- it was interpolated across the very same
-excluded area by :mod:`building_height.dtm`. Sampling the ring instead avoids
-compounding interpolation uncertainty with sampling uncertainty and better
-represents the elevation the building actually sits on when the terrain is
-sloped (the median of the ring approximates the elevation at the footprint's
-perimeter).
-
-:func:`building_height` combines both into a single ``building_height`` column
-alongside the two elevations, aligned to the input footprints' index.
-
-Negative heights
------------------
-A building cannot physically have a negative height, so ``roof_elevation <
-ground_elevation`` always means *something upstream is unreliable for that
-specific building*, not that the building is somehow below ground. The two
-most common causes are a bad roof read (e.g. a very small or oddly-shaped
-footprint where too few pixels survive erosion for
-:func:`roof_elevation`'s histogram-mode logic to be trustworthy) and DTM
-interpolation ambiguity: the DTM's ground samples are inevitably sparser than
-the DSM, and linear/TIN interpolation between two genuinely valid but
-widely-spaced ground points that straddle a real, sharp terrain feature (a
-riverbank, a bluff, an escarpment) can assign an implausible "ground level" to
-a building sited in between, purely from how far apart its nearest ground
-samples happen to be, not from any error in those samples themselves. Rather
-than silently propagate a physically impossible negative number into
-downstream analysis (roof parts, slenderness, ...), :func:`building_height`
-nulls out (sets to ``NaN``) any result below ``min_height`` and warns with a
-count, so unreliable buildings are visible rather than silently wrong.
+Heights below ``min_height`` (default 0) are physically implausible and set
+to ``NaN`` with a ``UserWarning``; ``min_height=None`` keeps them.
 """
 
 from __future__ import annotations
@@ -79,14 +27,25 @@ import warnings
 import geopandas as gpd
 import numpy as np
 import pandas as pd
-import scipy.signal
+import rasterio as rio
 
 from . import defaults
 from ._raster import resolve_nodata, sample_raster
 
 
 def _mode_elevation(pixels: np.ndarray, nodata: float, min_pixel_fraction: float, bins: int, highest: bool) -> float | None:
-    """Robust elevation from the highest (or lowest) sufficiently-populated histogram mode."""
+    """Robust elevation from the highest (or lowest) sufficiently-populated histogram mode.
+
+    Args:
+        pixels (np.ndarray): Sampled pixel values.
+        nodata (float): Nodata sentinel to ignore.
+        min_pixel_fraction (float): Minimum pixel fraction a mode must hold.
+        bins (int): Number of histogram bins.
+        highest (bool): Pick the highest mode if ``True``, else the lowest.
+
+    Returns:
+        float | None: Median of the pixels in the selected mode, or ``None``.
+    """
     valid = pixels[(pixels != nodata) & ~np.isnan(pixels)]
     if len(valid) == 0:
         return None
@@ -120,20 +79,19 @@ def roof_elevation(
     """Estimate a robust roof elevation per footprint from the DSM.
 
     Args:
-        dsm_path: Path to the DSM raster.
-        footprints: Building footprint polygons.
-        resolution: ``(x, y)`` sampling resolution in metres.
-        edge_buffer: Inward buffer (metres) applied to each footprint before
+        dsm_path (str): Path to the DSM raster.
+        footprints (gpd.GeoSeries): Building footprint polygons.
+        resolution (tuple[float, float]): ``(x, y)`` sampling resolution in metres.
+        edge_buffer (float): Inward buffer (metres) applied to each footprint before
             sampling, to discard boundary-mixed pixels.
-        min_pixel_fraction: Minimum fraction of sampled pixels a histogram
-            mode must contain to be considered a real roof plane rather than
-            noise/antennas/edge artifacts.
-        bins: Number of histogram bins used to detect modes.
-        nodata: Nodata sentinel in the DSM.
+        min_pixel_fraction (float): Minimum fraction of sampled pixels a histogram
+            mode must contain to count as a roof plane rather than noise.
+        bins (int): Number of histogram bins used to detect modes.
+        nodata (float): Nodata sentinel in the DSM.
 
     Returns:
-        A list aligned with ``footprints.index``, each entry the estimated
-        roof elevation, or ``None`` if it could not be determined.
+        list[float | None]: Roof elevation per footprint (aligned with
+            ``footprints.index``), ``None`` if it could not be determined.
     """
     nodata = resolve_nodata(dsm_path, nodata)
     gdf = gpd.GeoDataFrame({"_id": range(len(footprints))}, geometry=footprints.geometry, crs=footprints.crs)
@@ -142,6 +100,14 @@ def roof_elevation(
     sample_geom = gpd.GeoSeries(np.where(eroded.is_empty, gdf.geometry, eroded), crs=gdf.crs)
 
     def reduce(pixels):
+        """Roof elevation (highest mode) of one window, or ``None``.
+
+        Args:
+            pixels (np.ndarray | None): ``(bands, rows, cols)`` window, ``None`` if empty.
+
+        Returns:
+            float | None: Roof elevation.
+        """
         if pixels is None:
             return None
         return _mode_elevation(pixels[0, :, :], nodata, min_pixel_fraction, bins, highest=True)
@@ -160,15 +126,15 @@ def ground_elevation(
     """Estimate the ground elevation a building sits on, from a ring around its footprint.
 
     Args:
-        dtm_path: Path to the DTM raster (e.g. produced by :mod:`building_height.dtm`).
-        footprints: Building footprint polygons.
-        resolution: ``(x, y)`` sampling resolution in metres.
-        buffer: Outward ring width (metres) sampled around each footprint.
-        nodata: Nodata sentinel in the DTM.
+        dtm_path (str): Path to the DTM raster (e.g. produced by :mod:`building_height.dtm`).
+        footprints (gpd.GeoSeries): Building footprint polygons.
+        resolution (tuple[float, float]): ``(x, y)`` sampling resolution in metres.
+        buffer (float): Outward ring width (metres) sampled around each footprint.
+        nodata (float): Nodata sentinel in the DTM.
 
     Returns:
-        A list aligned with ``footprints.index``, each entry the median DTM
-        elevation of the ring around that footprint, or ``None`` if unavailable.
+        list[float | None]: Median DTM elevation of the ring around each
+            footprint (aligned with ``footprints.index``), ``None`` if unavailable.
     """
     nodata = resolve_nodata(dtm_path, nodata)
     gdf = gpd.GeoDataFrame({"_id": range(len(footprints))}, geometry=footprints.geometry, crs=footprints.crs)
@@ -176,6 +142,14 @@ def ground_elevation(
     ring = gdf.geometry.buffer(buffer).difference(gdf.geometry)
 
     def reduce(pixels):
+        """Median valid elevation of one window, or ``None``.
+
+        Args:
+            pixels (np.ndarray | None): ``(bands, rows, cols)`` window, ``None`` if empty.
+
+        Returns:
+            float | None: Ground elevation.
+        """
         if pixels is None:
             return None
         valid = pixels[0, :, :]
@@ -200,28 +174,24 @@ def building_height(
     """Compute building height and its supporting elevations for a set of footprints.
 
     Args:
-        dsm_path: Path to the DSM raster.
-        dtm_path: Path to the DTM raster, e.g. from :func:`building_height.dtm.from_streets`
+        dsm_path (str): Path to the DSM raster.
+        dtm_path (str): Path to the DTM raster, e.g. from :func:`building_height.dtm.from_streets`
             or :func:`building_height.dtm.from_statistics`.
-        footprints: Building footprint polygons.
-        resolution: ``(x, y)`` sampling resolution in metres.
-        edge_buffer: Inward buffer (metres) applied before sampling the roof,
-            see :func:`roof_elevation`.
-        ground_buffer: Outward ring width (metres) sampled for ground
-            elevation, see :func:`ground_elevation`.
-        min_pixel_fraction: Minimum histogram-mode pixel fraction, see
+        footprints (gpd.GeoDataFrame): Building footprint polygons.
+        resolution (tuple[float, float]): ``(x, y)`` sampling resolution in metres.
+        edge_buffer (float): Inward buffer (metres) for the roof, see :func:`roof_elevation`.
+        ground_buffer (float): Outward ring width (metres) for the ground, see
+            :func:`ground_elevation`.
+        min_pixel_fraction (float): Minimum histogram-mode pixel fraction, see
             :func:`roof_elevation`.
-        nodata: Nodata sentinel shared by the DSM and DTM.
-        min_height: Minimum physically plausible height; any lower result
-            (including negative) is set to ``NaN`` instead of returned as-is,
-            since it signals an unreliable roof/ground read rather than a
-            real measurement (see the module docstring's "Negative heights"
-            section). Set to ``None`` to disable and return raw values.
+        nodata (float): Nodata sentinel shared by the DSM and DTM.
+        min_height (float | None): Heights below this (including negative) are
+            set to ``NaN`` as unreliable (see "Negative heights" in the module
+            docstring). ``None`` keeps raw values.
 
     Returns:
-        A copy of ``footprints`` with three added columns: ``roof_elevation``,
-        ``ground_elevation`` and ``building_height`` (their difference,
-        ``NaN`` where implausibly low -- see ``min_height``).
+        gpd.GeoDataFrame: Copy of ``footprints`` with ``roof_elevation``,
+            ``ground_elevation`` and ``building_height`` columns.
     """
     result = footprints.copy()
     result["roof_elevation"] = roof_elevation(dsm_path, footprints.geometry, resolution, edge_buffer, min_pixel_fraction, nodata=nodata)
@@ -243,3 +213,164 @@ def building_height(
         result.loc[implausible, "building_height"] = np.nan
 
     return result
+
+
+def _footprint_labels(geometries: gpd.GeoSeries, transform, shape: tuple[int, int], edge_buffer: float) -> np.ndarray:
+    """Rasterize footprints as integer labels (0 = none), eroded by ``edge_buffer``.
+
+    A footprint whose eroded polygon is empty or covers no pixel centre falls
+    back to its full polygon, and then to every touched pixel, so even a very
+    small building still gets a value.
+
+    Args:
+        geometries (gpd.GeoSeries): Footprint polygons in a projected CRS.
+        transform (affine.Affine): Raster transform of the target grid.
+        shape (tuple[int, int]): ``(rows, cols)`` of the target grid.
+        edge_buffer (float): Inward buffer in metres.
+
+    Returns:
+        np.ndarray: ``int32`` label raster, footprint ``i`` labelled ``i + 1``.
+    """
+    import rasterio.features
+
+    rows, cols = shape
+    labels = np.zeros((rows, cols), dtype=np.int32)
+    eroded = geometries.buffer(-edge_buffer)
+    shapes = [(g, i + 1) for i, g in enumerate(eroded) if g is not None and not g.is_empty]
+    if shapes:
+        labels = rasterio.features.rasterize(shapes, out_shape=(rows, cols), transform=transform, fill=0, dtype=np.int32)
+    for all_touched in (False, True):
+        present = np.zeros(len(geometries) + 1, dtype=bool)
+        present[np.unique(labels)] = True
+        missing = [i for i in range(len(geometries)) if not present[i + 1] and not geometries.iloc[i].is_empty]
+        if not missing:
+            break
+        extra = rasterio.features.rasterize(
+            [(geometries.iloc[i], i + 1) for i in missing], out_shape=(rows, cols), transform=transform,
+            fill=0, dtype=np.int32, all_touched=all_touched,
+        )
+        labels = np.where(extra > 0, extra, labels)
+    return labels
+
+
+HEIGHT_STATISTICS = ("height", "height_median", "height_mean", "height_p90", "height_max", "height_std",
+                     "roof_elevation", "ground_elevation", "n_pixels")
+"""Columns returned by :func:`height_statistics`."""
+
+
+def height_statistics(
+    dsm_path: str,
+    dtm_path: str,
+    footprints: gpd.GeoDataFrame | gpd.GeoSeries,
+    resolution: tuple[float, float] = defaults.Height.STATS_RESOLUTION,
+    edge_buffer: float = defaults.Height.EDGE_BUFFER,
+    min_pixel_fraction: float = defaults.Height.MIN_PIXEL_FRACTION,
+    bins: int = defaults.Height.HISTOGRAM_BINS,
+    min_height: float | None = defaults.Height.MIN_HEIGHT,
+    tile_size: float = defaults.Height.STATS_TILE_SIZE,
+    dsm_nodata: float | None = defaults.DTM.NODATA,
+) -> pd.DataFrame:
+    """Per-footprint statistics of the normalized DSM (``DSM - DTM``).
+
+    Unlike :func:`building_height` (roof statistic minus the DTM sampled in
+    a ring *around* the footprint), the subtraction here is done **pixel by
+    pixel** *inside* the footprint, so the terrain directly under each roof
+    pixel is used -- correct on sloping ground, and the natural way to use a
+    DTM that is defined under the buildings (every method in
+    :mod:`building_height.dtm` interpolates it there; method 3 stamps each
+    building's own ring elevation there).
+
+    Both rasters are warped onto a common grid at ``resolution`` (DSM
+    averaged when downsampling, DTM bilinear), tile by tile (``tile_size``
+    metres) so memory stays bounded. Footprints are eroded by
+    ``edge_buffer`` to drop wall/edge mixed pixels (falling back to the full
+    polygon for buildings too small to erode).
+
+    The main ``height`` is the same robust statistic as :func:`roof_elevation`
+    (median of the highest histogram mode holding at least
+    ``min_pixel_fraction`` of the pixels, ignoring antennas, water tanks and
+    edge artifacts) applied to the normalized heights. The other columns are
+    plain statistics for QA and alternative definitions.
+
+    Args:
+        dsm_path (str): Path to the DSM raster (any CRS).
+        dtm_path (str): Path to the DTM raster (any CRS).
+        footprints (gpd.GeoDataFrame | gpd.GeoSeries): Building footprint polygons.
+        resolution (tuple[float, float]): ``(x, y)`` pixel size (metres) of the common grid.
+        edge_buffer (float): Inward buffer (metres) applied to each footprint.
+        min_pixel_fraction (float): Minimum histogram-mode pixel fraction for ``height``.
+        bins (int): Histogram bins for ``height``.
+        min_height (float | None): ``height`` values below this are set to ``NaN``
+            (``None`` keeps every value).
+        tile_size (float): Processing tile size in metres.
+        dsm_nodata (float | None): DSM nodata value (auto-resolved if ``None``).
+
+    Returns:
+        pd.DataFrame: Indexed like ``footprints`` with the columns in
+            :data:`HEIGHT_STATISTICS`: ``height`` (robust), ``height_median``,
+            ``height_mean``, ``height_p90``, ``height_max``, ``height_std`` (all of
+            ``DSM - DTM`` in metres), ``roof_elevation`` (robust DSM mode),
+            ``ground_elevation`` (median DTM under the footprint) and ``n_pixels``.
+    """
+    from shapely.geometry import box
+
+    from ._raster import read_on_grid, resolve_nodata
+
+    dsm_nodata = resolve_nodata(dsm_path, dsm_nodata)
+    dtm_nodata = resolve_nodata(dtm_path, None)
+    geoms = gpd.GeoSeries(footprints.geometry.values, crs=footprints.crs)
+    geoms = geoms.to_crs(geoms.estimate_utm_crs())
+    out = pd.DataFrame(np.nan, index=footprints.index, columns=list(HEIGHT_STATISTICS))
+    out["n_pixels"] = 0
+
+    centroids = geoms.centroid
+    tile_key = list(zip(np.floor(centroids.x / tile_size).astype(int), np.floor(centroids.y / tile_size).astype(int)))
+    tiles: dict = {}
+    for position, key in enumerate(tile_key):
+        tiles.setdefault(key, []).append(position)
+
+    margin = 2 * max(resolution)
+    for positions in tiles.values():
+        tile_geoms = geoms.iloc[positions].reset_index(drop=True)
+        minx, miny, maxx, maxy = tile_geoms.total_bounds
+        tile_bounds = gpd.GeoSeries([box(minx - margin, miny - margin, maxx + margin, maxy + margin)], crs=geoms.crs)
+        dsm = read_on_grid(dsm_path, tile_bounds, resolution, nodata=dsm_nodata)
+        dtm = read_on_grid(dtm_path, tile_bounds, resolution, resampling=rio.enums.Resampling.bilinear, nodata=dtm_nodata)
+        transform = rio.transform.from_bounds(*tile_bounds.total_bounds, dsm.shape[1], dsm.shape[0])
+        labels = _footprint_labels(tile_geoms, transform, dsm.shape, edge_buffer)
+
+        ndsm = dsm - dtm
+        flat_labels = labels.ravel()
+        keep = (flat_labels > 0) & np.isfinite(ndsm.ravel())
+        order = np.argsort(flat_labels[keep], kind="stable")
+        lab = flat_labels[keep][order]
+        nd = ndsm.ravel()[keep][order]
+        ds = dsm.ravel()[keep][order]
+        dt = dtm.ravel()[keep][order]
+        starts = np.searchsorted(lab, np.arange(1, len(tile_geoms) + 2))
+        for local, position in enumerate(positions):
+            a, b = starts[local], starts[local + 1]
+            if b <= a:
+                continue
+            row = footprints.index[position]
+            values = nd[a:b]
+            out.loc[row, "height"] = _mode_elevation(values, np.nan, min_pixel_fraction, bins, highest=True)
+            out.loc[row, "height_median"] = float(np.median(values))
+            out.loc[row, "height_mean"] = float(np.mean(values))
+            out.loc[row, "height_p90"] = float(np.percentile(values, 90))
+            out.loc[row, "height_max"] = float(np.max(values))
+            out.loc[row, "height_std"] = float(np.std(values))
+            out.loc[row, "roof_elevation"] = _mode_elevation(ds[a:b], np.nan, min_pixel_fraction, bins, highest=True)
+            out.loc[row, "ground_elevation"] = float(np.median(dt[a:b]))
+            out.loc[row, "n_pixels"] = int(b - a)
+
+    out["height"] = out["height"].astype(float)
+    if min_height is not None:
+        implausible = out["height"] < min_height
+        if implausible.any():
+            warnings.warn(
+                f"{int(implausible.sum())} of {len(out)} buildings had a height < {min_height} m and were set to NaN.",
+                UserWarning,
+            )
+        out.loc[implausible, "height"] = np.nan
+    return out

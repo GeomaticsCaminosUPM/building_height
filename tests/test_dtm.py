@@ -39,8 +39,8 @@ def test_from_statistics_recovers_ground_elevation(tmp_path):
         resolution=(2.0, 2.0),
         footprints=footprints.geometry,
         smooth=False,
-        chunk_size=40.0,
-        stride=20.0,
+        window_size=40.0,
+        grid_spacing=4.0,
     )
 
     valid = result[result != -9999.0]
@@ -57,11 +57,11 @@ def test_from_statistics_footprint_exclusion_matters(tmp_path):
 
     with_fp = dtm.from_statistics(
         path, resolution=(2.0, 2.0), footprints=footprints.geometry,
-        smooth=False, chunk_size=40.0, stride=20.0,
+        smooth=False, window_size=40.0, grid_spacing=4.0,
     )
     without_fp = dtm.from_statistics(
         path, resolution=(2.0, 2.0), footprints=None,
-        smooth=False, chunk_size=40.0, stride=20.0,
+        smooth=False, window_size=40.0, grid_spacing=4.0,
     )
 
     def center_value(arr):

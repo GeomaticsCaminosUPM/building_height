@@ -13,8 +13,19 @@ import geopandas as gpd
 
 
 def load_footprints(path: str | Path, id_column: str | None = None) -> gpd.GeoDataFrame:
-    """Loads a footprint layer and ensures it has a stable string `id`
-    column, reprojecting to EPSG:4326 if it isn't already there."""
+    """Load a footprint layer with a stable string ``id`` column, in EPSG:4326.
+
+    Args:
+        path (str | Path): Path to the footprint layer.
+        id_column (str | None): Column to use as ``id``; if ``None``, an
+            existing ``id`` column or the row index is used.
+
+    Returns:
+        gpd.GeoDataFrame: Footprints with ``id`` and ``geometry`` columns.
+
+    Raises:
+        ValueError: If the layer has no CRS or has duplicate ids.
+    """
     gdf = gpd.read_file(path)
     if gdf.crs is None:
         raise ValueError(f"{path} has no CRS set, refusing to guess one")

@@ -12,7 +12,7 @@ pattern this package needs, at the cost of the OSM API's area limit (a
 bounding box of at most ~0.25 square degrees; comfortably larger than any
 single DSM tile this package is meant to be run on).
 
-Two operations live in this module:
+Three operations live in this module:
 
 1. :func:`download_osm_extract` -- downloads (and, by default, on-disk caches)
    the raw ``.osm`` XML for a bounding box.
@@ -67,16 +67,14 @@ def download_osm_extract(bounds: gpd.GeoSeries, out_path: str | None = None, tim
     """Download a raw OSM XML extract for an area via the primary OSM API (not Overpass).
 
     Args:
-        bounds: Area of interest; its total bounds (reprojected to WGS84) are
+        bounds (gpd.GeoSeries): Area of interest; its WGS84 total bounds are
             sent as the ``bbox`` query parameter.
-        out_path: Destination file path. If ``None``, a path inside the
-            system temp directory, deterministically named from the rounded
-            bounding box, is used (so repeated calls for the same area reuse
-            the cached file instead of re-downloading).
-        timeout: HTTP request timeout, in seconds.
+        out_path (str | None): Destination file path. If ``None``, a cached
+            path in the system temp directory named from the bounding box.
+        timeout (float): HTTP request timeout, in seconds.
 
     Returns:
-        The path to the downloaded (or cached) ``.osm`` XML file.
+        str: Path to the downloaded (or cached) ``.osm`` XML file.
 
     Raises:
         requests.HTTPError: If the OSM API rejects the request, most commonly
@@ -116,15 +114,15 @@ def download_streets(
     matches ``network_type``.
 
     Args:
-        area: GeoSeries describing the area of interest (only its union/bounds are used).
-        network_type: One of ``{"all", "all_public", "bike", "drive",
+        area (gpd.GeoSeries): Area of interest (only its bounds are used).
+        network_type (str): One of ``{"all", "all_public", "bike", "drive",
             "drive_service", "walk"}``, mirroring OSMnx's own categories.
-        osm_extract_path: Optional path to reuse/write the raw OSM XML extract,
-            see :func:`download_osm_extract`.
+        osm_extract_path (str | None): Optional path to reuse/write the raw OSM
+            XML extract, see :func:`download_osm_extract`.
 
     Returns:
-        A ``geopandas.GeoDataFrame`` of street edges (LineStrings), projected
-        to the area's own CRS if projected, otherwise to its estimated UTM CRS.
+        gpd.GeoDataFrame: Street edges (LineStrings) in the area's CRS if
+            projected, otherwise its estimated UTM CRS.
     """
     crs = area.crs if area.crs.is_projected else area.estimate_utm_crs()
     extract_path = download_osm_extract(area, out_path=osm_extract_path)
@@ -135,6 +133,14 @@ def download_streets(
     allowed = _HIGHWAY_CLASSES.get(network_type)
     if allowed is not None and "highway" in edges.columns:
         def matches(value):
+            """Whether an edge's ``highway`` value is in the allowed classes.
+
+            Args:
+                value (str | list[str]): The edge's ``highway`` tag(s).
+
+            Returns:
+                bool: ``True`` if any tag is allowed.
+            """
             values = value if isinstance(value, list) else [value]
             return any(v in allowed for v in values)
 
@@ -150,12 +156,12 @@ def sample_points_along_lines(lines: gpd.GeoSeries, interval: float) -> gpd.GeoS
     """Discretize a set of lines into equally spaced points.
 
     Args:
-        lines: LineString/MultiLineString geometries, in a projected CRS.
-        interval: Spacing between consecutive points, in CRS units (metres).
+        lines (gpd.GeoSeries): LineString/MultiLineString geometries, in a projected CRS.
+        interval (float): Spacing between consecutive points, in CRS units (metres).
 
     Returns:
-        A ``geopandas.GeoSeries`` of Point geometries, spaced ``interval``
-        apart along the union of ``lines``, sharing its CRS.
+        gpd.GeoSeries: Points spaced ``interval`` apart along the union of
+            ``lines``, in its CRS.
     """
     merged = lines.union_all()
     total_length = merged.length

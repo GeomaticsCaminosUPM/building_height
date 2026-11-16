@@ -33,20 +33,20 @@ def from_local_terrain(
     """Estimate terrain slope and bearing in a ring around each footprint.
 
     Args:
-        dsm_path: Path to the DSM raster.
-        footprints: Building footprint polygons.
-        resolution: ``(x, y)`` sampling resolution in metres.
-        ring_buffer: Outward distance (metres) sampled around each footprint.
-        exclude_buffer: Additional inward safety margin (metres) beyond the
-            footprint boundary itself, excluded from the ring.
-        outlier_sigma: Residual outlier-rejection threshold for the plane fit,
-            see :func:`building_height._geometry.fit_plane_gradient`.
-        nodata: Nodata sentinel in the DSM, or ``None`` to auto-resolve.
+        dsm_path (str): Path to the DSM raster.
+        footprints (gpd.GeoDataFrame): Building footprint polygons.
+        resolution (tuple[float, float]): ``(x, y)`` sampling resolution in metres.
+        ring_buffer (float): Outward distance (metres) sampled around each footprint.
+        exclude_buffer (float): Extra margin (metres) beyond the footprint
+            boundary excluded from the ring.
+        outlier_sigma (float): Residual outlier-rejection threshold for the
+            plane fit, see :func:`building_height._geometry.fit_plane_gradient`.
+        nodata (float | None): Nodata sentinel in the DSM, or ``None`` to auto-resolve.
 
     Returns:
-        A ``pandas.DataFrame`` indexed like ``footprints.index`` with columns
-        ``gradient`` (dimensionless slope, elevation change per metre) and
-        ``direction`` (bearing in degrees, clockwise from north, of steepest ascent).
+        pd.DataFrame: Indexed like ``footprints.index`` with columns
+            ``gradient`` (dimensionless slope, elevation change per metre) and
+            ``direction`` (bearing in degrees, clockwise from north, of steepest ascent).
     """
     nodata = resolve_nodata(dsm_path, nodata)
     dsm_crs = get_crs(dsm_path)

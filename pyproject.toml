@@ -27,10 +27,16 @@ dependencies = [
 dev = ["pytest"]
 # Everything needed for building_height.visualization and running the
 # example notebooks/scripts -- not required for the core DSM/DTM/height pipeline.
-visualization = ["folium>=0.16", "branca>=0.7", "ipykernel>=6.29"]
+visualization = [
+    "folium>=0.16",
+    "branca>=0.7",
+    "ipykernel>=6.29",
+    "matplotlib>=3.7",
+]
 # Building the documentation site (docs/, mkdocs.yml) -- not required to use the package.
 docs = [
     "mkdocs>=1.6",
+    "mkdocs-jupyter>=0.26.3",
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.26",
 ]

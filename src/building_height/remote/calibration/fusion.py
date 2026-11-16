@@ -79,6 +79,20 @@ HETEROGENEITY_P_THRESHOLD = 0.10
 
 @dataclass(frozen=True)
 class FusedEstimate:
+    """One building's fused height estimate.
+
+    Attributes:
+        height_estimate (float): Fused height in metres.
+        height_stderr (float): Standard error of the fused height.
+        height_ci_90_low (float): Lower bound of the 90% interval.
+        height_ci_90_high (float): Upper bound of the 90% interval.
+        n_sources_used (int): Number of sources with a value.
+        calibration_confidence (str): Weakest confidence label among the sources used.
+        sources_disagree (bool): Whether Cochran's Q flagged real disagreement.
+        heterogeneity_pvalue (float | None): Cochran's Q p-value, ``None``
+            with a single source.
+    """
+
     height_estimate: float
     height_stderr: float
     height_ci_90_low: float
@@ -90,6 +104,15 @@ class FusedEstimate:
 
 
 def _fixed_effect(debiased: np.ndarray, variances: np.ndarray) -> tuple[float, float]:
+    """Inverse-variance (fixed-effect) combination.
+
+    Args:
+        debiased (np.ndarray): De-biased source values.
+        variances (np.ndarray): Per-source variances.
+
+    Returns:
+        tuple[float, float]: ``(estimate, variance)``.
+    """
     weights = 1.0 / variances
     estimate = float(np.sum(debiased * weights) / np.sum(weights))
     variance = float(1.0 / np.sum(weights))
@@ -97,16 +120,30 @@ def _fixed_effect(debiased: np.ndarray, variances: np.ndarray) -> tuple[float, f
 
 
 def _cochrans_q(debiased: np.ndarray, variances: np.ndarray, fixed_effect_estimate: float) -> float:
+    """Cochran's Q heterogeneity statistic.
+
+    Args:
+        debiased (np.ndarray): De-biased source values.
+        variances (np.ndarray): Per-source variances.
+        fixed_effect_estimate (float): Fixed-effect combined estimate.
+
+    Returns:
+        float: The Q statistic.
+    """
     weights = 1.0 / variances
     return float(np.sum(weights * (debiased - fixed_effect_estimate) ** 2))
 
 
 def _dersimonian_laird_tau2(q: float, variances: np.ndarray) -> float:
-    """Between-source variance estimate: how much extra spread is left
-    over after each source's own calibrated variance is accounted for.
-    Standard closed-form DerSimonian-Laird estimator, clipped at 0 (Q
-    can come out below its own degrees of freedom by chance with few
-    sources, which would otherwise give a nonsensical negative tau^2)."""
+    """DerSimonian-Laird between-source variance, clipped at 0.
+
+    Args:
+        q (float): Cochran's Q statistic.
+        variances (np.ndarray): Per-source variances.
+
+    Returns:
+        float: ``tau^2``, the spread left after each source's own variance.
+    """
     weights = 1.0 / variances
     k = len(variances)
     denominator = np.sum(weights) - np.sum(weights**2) / np.sum(weights)
@@ -118,16 +155,16 @@ def _dersimonian_laird_tau2(q: float, variances: np.ndarray) -> float:
 def fuse_building_estimate(
     raw_values: dict[str, float], error_models: dict[str, SourceErrorModel]
 ) -> FusedEstimate | None:
-    """Fuses one building's per-source raw estimates.
+    """Fuse one building's per-source raw estimates.
 
     Args:
-        raw_values: e.g. {"height_ghsl": 8.2, "height_public_dsm": 6.9},
-            only sources with a real (non-NaN) value for this building.
-        error_models: this run's fitted SourceErrorModel per source
-            column, from error_model.fit_error_model.
+        raw_values (dict[str, float]): E.g.
+            ``{"height_ghsl": 8.2, "height_public_dsm": 6.9}``; NaN values are ignored.
+        error_models (dict[str, SourceErrorModel]): Fitted model per source column.
 
     Returns:
-        None if no source had a real value for this building.
+        FusedEstimate | None: The fused estimate, or ``None`` if no source
+            had a value.
     """
     usable = {k: v for k, v in raw_values.items() if v is not None and not (isinstance(v, float) and np.isnan(v))}
     if not usable:
@@ -202,16 +239,20 @@ _RANK_TO_CONFIDENCE = {v: k for k, v in _CONFIDENCE_RANK.items()}
 def fuse_dataframe(
     sources: pd.DataFrame, source_columns: list[str], error_models: dict[str, SourceErrorModel]
 ) -> pd.DataFrame:
-    """Fuses a whole footprints DataFrame at once with numpy array
-    operations across all buildings and the (small, fixed) set of
-    source columns, instead of a Python loop calling
-    fuse_building_estimate once per building. Implements the exact same
-    math (see this module's docstring), verified in
-    tests/test_fusion.py to match fuse_building_estimate row for row,
-    not just to run faster.
+    """Vectorised fuse_building_estimate over a whole DataFrame.
 
-    sources must have an "id" column plus one column per entry in
-    source_columns.
+    Same math as fuse_building_estimate, row for row (see tests/test_fusion.py).
+
+    Args:
+        sources (pd.DataFrame): Table with an ``id`` column plus every
+            column in ``source_columns``.
+        source_columns (list[str]): Source columns to fuse.
+        error_models (dict[str, SourceErrorModel]): Fitted model per source column.
+
+    Returns:
+        pd.DataFrame: One row per building with ``id`` and the FusedEstimate
+            fields (``calibration_confidence`` is ``"no_source_available"``
+            where no source had a value).
     """
     n = len(sources)
     k = len(source_columns)

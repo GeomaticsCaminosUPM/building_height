@@ -25,6 +25,15 @@ def _eroded_sample_geometry(footprints: gpd.GeoDataFrame, dsm_crs, edge_buffer: 
     The sampled/vectorized geometry is then reprojected to the DSM's native
     CRS so that it stays consistent with the pixel grid `sample_raster` and
     `rasterio.transform.from_bounds` operate on.
+
+    Args:
+        footprints (gpd.GeoDataFrame): Building footprint polygons.
+        dsm_crs (Any): CRS of the DSM raster.
+        edge_buffer (float): Inward erosion distance in metres.
+
+    Returns:
+        gpd.GeoDataFrame: Footprints with ``building_id`` and a
+            ``sample_geometry`` column in ``dsm_crs``.
     """
     gdf = gpd.GeoDataFrame({"building_id": footprints.index}, geometry=footprints.geometry.values, crs=footprints.crs)
     utm = gdf.to_crs(gdf.estimate_utm_crs())
@@ -48,33 +57,31 @@ def roof_parts(
     """Segment every footprint's roof into structurally distinct, regularized parts.
 
     Args:
-        dsm_path: Path to the DSM raster.
-        footprints: Building footprint polygons; the returned parts reference
-            rows by ``building_id`` matching ``footprints.index``.
-        resolution: ``(x, y)`` sampling resolution in metres.
-        edge_buffer: Inward buffer (metres) applied to each footprint before
-            sampling, to discard boundary-mixed pixels.
-        gradient_threshold_k: Number of robust standard deviations (MAD-based)
+        dsm_path (str): Path to the DSM raster.
+        footprints (gpd.GeoDataFrame): Building footprint polygons; parts
+            reference rows by ``building_id`` (``footprints.index``).
+        resolution (tuple[float, float]): ``(x, y)`` sampling resolution in metres.
+        edge_buffer (float): Inward buffer (metres) applied to each footprint
+            before sampling, to discard boundary-mixed pixels.
+        gradient_threshold_k (float): Robust (MAD-based) standard deviations
             above the roof's median gradient magnitude a pixel must exceed to
-            be treated as a part boundary/discontinuity.
-        min_gradient_threshold: Absolute floor (elevation units per metre) for
-            the discontinuity threshold, protecting near-flat roofs from being
-            over-segmented by measurement noise.
-        min_area_fraction: Minimum part size, as a fraction of the footprint's
-            valid pixel count, below which a candidate part is merged into its
-            nearest larger neighbour instead of being reported.
-        simplify_tolerance: Douglas-Peucker tolerance used before orthogonal
-            regularization. Defaults to ``max(resolution)``.
-        nodata: Nodata sentinel in the DSM.
+            be a part boundary.
+        min_gradient_threshold (float): Absolute floor (elevation units per
+            metre) for the discontinuity threshold.
+        min_area_fraction (float): Minimum part size, as a fraction of the
+            footprint's valid pixels, below which a part is merged into its
+            nearest larger neighbour.
+        simplify_tolerance (float | None): Douglas-Peucker tolerance used before
+            orthogonal regularization. Defaults to ``max(resolution)``.
+        nodata (float): Nodata sentinel in the DSM.
 
     Returns:
-        A GeoDataFrame, reprojected to a projected (UTM) CRS regardless of the
-        DSM's own CRS, with columns ``building_id`` (matching
-        ``footprints.index``), ``geometry`` (part polygon), ``height``
-        (median part elevation), ``gradient`` (mean gradient magnitude within
-        the part) and ``direction`` (magnitude-weighted circular mean
-        gradient bearing, in degrees clockwise from north, i.e. the downslope
-        aspect of the part).
+        gpd.GeoDataFrame: Parts in a projected (UTM) CRS, with columns ``building_id`` (matching
+            ``footprints.index``), ``geometry`` (part polygon), ``height``
+            (median part elevation), ``gradient`` (mean gradient magnitude within
+            the part) and ``direction`` (magnitude-weighted circular mean
+            gradient bearing, in degrees clockwise from north, i.e. the downslope
+            aspect of the part).
     """
     if simplify_tolerance is None:
         simplify_tolerance = max(resolution)

@@ -40,17 +40,16 @@ def rasterize_building_mask(
     """Rasterize buffered building footprints onto the working DSM grid.
 
     Args:
-        footprints: Building footprint polygons, or ``None``.
-        img_bounds: Working raster extent and CRS (see
+        footprints (gpd.GeoSeries | None): Building footprint polygons, or ``None``.
+        img_bounds (gpd.GeoSeries): Working raster extent and CRS (see
             :func:`building_height._raster.projected_bounds`).
-        shape: ``(width, height)`` of the working grid, matching the DSM
-            array this mask will be paired with.
-        buffer: Distance (metres) added around every footprint.
+        shape (tuple[int, int]): ``(width, height)`` of the working grid.
+        buffer (float): Distance (metres) added around every footprint.
 
     Returns:
-        A boolean array of shape ``(height, width)``, ``True`` where a pixel
-        falls inside a (buffered) building footprint. All ``False`` if
-        ``footprints`` is ``None`` or empty.
+        np.ndarray: A boolean array of shape ``(height, width)``, ``True`` where a pixel
+            falls inside a (buffered) building footprint. All ``False`` if
+            ``footprints`` is ``None`` or empty.
     """
     width, height = shape
     if footprints is None or len(footprints) == 0:
@@ -82,15 +81,15 @@ def rasterize_building_values(
     of it).
 
     Args:
-        footprints: Building footprint polygons, one row per ``values`` entry.
-        values: One elevation per footprint, same order/length as ``footprints``.
-            ``NaN`` entries are skipped (left unset in the output).
-        img_bounds: Working raster extent and CRS.
-        shape: ``(width, height)`` of the working grid.
+        footprints (gpd.GeoSeries): Building footprint polygons, one row per ``values`` entry.
+        values (np.ndarray): One elevation per footprint, same order as ``footprints``.
+            ``NaN`` entries are skipped.
+        img_bounds (gpd.GeoSeries): Working raster extent and CRS.
+        shape (tuple[int, int]): ``(width, height)`` of the working grid.
 
     Returns:
-        A float array of shape ``(height, width)``, each footprint's pixels
-        set to its own ``values`` entry, everywhere else ``NaN``.
+        np.ndarray: A float array of shape ``(height, width)``, each footprint's pixels
+            set to its own ``values`` entry, everywhere else ``NaN``.
     """
     width, height = shape
     transform = rio.transform.from_bounds(*img_bounds.total_bounds, width, height)

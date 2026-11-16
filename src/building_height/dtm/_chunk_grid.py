@@ -46,23 +46,20 @@ def chunk_percentile_points(
     """Extract one low-percentile ground seed per sliding-window chunk.
 
     Args:
-        dsm: 2-D elevation array.
-        valid: Boolean mask, ``True`` where ``dsm`` is usable ground-candidate
-            data (already excludes nodata and, if applicable, known buildings).
-        img_bounds: Working raster extent and CRS.
-        resolution: ``(x, y)`` pixel size in metres -- the DSM may have been
-            resampled to any resolution, so chunk/stride sizes are always
-            converted to pixels through this, not assumed.
-        chunk_size: Side length (metres) of each square window.
-        stride: Spacing (metres) between consecutive window origins; smaller
-            than ``chunk_size`` gives overlapping windows and denser seeds.
-        percentile: Percentile (0-100) of each window's valid pixels to draw as its seed.
-        min_valid_fraction: Minimum fraction of a window's pixels that must be
+        dsm (np.ndarray): 2-D elevation array.
+        valid (np.ndarray): Boolean mask, ``True`` where ``dsm`` is usable ground-candidate
+            data (excludes nodata and known buildings).
+        img_bounds (gpd.GeoSeries): Working raster extent and CRS.
+        resolution (tuple[float, float]): ``(x, y)`` pixel size in metres.
+        chunk_size (float): Side length (metres) of each square window.
+        stride (float): Spacing (metres) between consecutive window origins.
+        percentile (float): Percentile (0-100) of each window's valid pixels to draw as its seed.
+        min_valid_fraction (float): Minimum fraction of a window's pixels that must be
             valid for it to yield a seed.
 
     Returns:
-        A GeoDataFrame of Point geometries with a ``height`` column, one row
-        per window that had enough valid data.
+        gpd.GeoDataFrame: Point geometries of Point geometries with a ``height`` column, one row
+            per window that had enough valid data.
     """
     height_px, width_px = dsm.shape
     chunk_px_x = max(1, int(round(chunk_size / resolution[0])))

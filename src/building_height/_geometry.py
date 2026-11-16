@@ -62,16 +62,14 @@ def nearest_neighbor_gradient(
     lacking any neighbour to compare against.
 
     Args:
-        points: GeoDataFrame of Point geometries with a scalar ``value_column``.
-        value_column: Name of the scalar column to differentiate.
-        k: Number of nearest neighbours to examine (capped at ``len(points) - 1``).
-        min_distance: Maximum neighbour distance considered, in CRS units.
+        points (gpd.GeoDataFrame): Point geometries with a scalar ``value_column``.
+        value_column (str): Name of the scalar column to differentiate.
+        k (int): Number of nearest neighbours to examine (capped at ``len(points) - 1``).
+        min_distance (float): Maximum neighbour distance considered, in CRS units.
 
     Returns:
-        A list of gradients aligned with ``points.index``. Exact duplicate
-        ``(geometry, value)`` rows are treated as a single sample internally
-        (to avoid a spurious zero-distance/zero-gradient self-match) and
-        their gradient is broadcast back to every duplicate.
+        list[float]: Gradients aligned with ``points.index``. Exact duplicate
+            ``(geometry, value)`` rows are treated as one sample and share its gradient.
     """
     if k + 1 > len(points):
         k = len(points) - 1
@@ -126,22 +124,21 @@ def tin_interpolate(
     """Rasterize scattered points onto a regular grid via Delaunay/TIN interpolation.
 
     Args:
-        points: GeoDataFrame of Point geometries with a scalar ``value_column``.
-        bounds: GeoSeries whose total bounds and CRS define the output raster extent.
-        value_column: Name of the scalar column to interpolate.
-        shape: Output ``(width, height)`` in pixels. Mutually exclusive with ``resolution``.
-        resolution: Output ``(x, y)`` ground sampling distance; converted to ``shape`` via
+        points (gpd.GeoDataFrame): Point geometries with a scalar ``value_column``.
+        bounds (gpd.GeoSeries): Total bounds and CRS define the output raster extent.
+        value_column (str): Name of the scalar column to interpolate.
+        shape (tuple[int, int] | None): Output ``(width, height)`` in pixels.
+            Mutually exclusive with ``resolution``.
+        resolution (tuple[float, float] | None): Output ``(x, y)`` ground sampling
+            distance; converted to ``shape`` via
             :func:`building_height._raster.resolution_to_shape`.
-        fill_holes: If ``True`` (default), cells outside the convex hull of
-            ``points`` -- where linear interpolation is undefined -- are
-            filled by nearest-neighbour extrapolation from the same points,
-            so the whole output grid gets a value regardless of how much of
-            it the seed points' convex hull actually covers.
+        fill_holes (bool): If ``True``, cells outside the convex hull of
+            ``points`` are filled by nearest-neighbour extrapolation.
 
     Returns:
-        A 2-D ``numpy.ndarray`` of shape ``(height, width)`` with interpolated
-        values; ``NaN`` outside the convex hull of ``points`` only if
-        ``fill_holes`` is ``False``.
+        np.ndarray: ``(height, width)`` north-up grid (row 0 = north edge, as
+            :func:`building_height._raster.save_raster` writes it); ``NaN`` outside
+            the convex hull only if ``fill_holes`` is ``False``.
     """
     points = points.to_crs(bounds.crs)
     if resolution is not None:
@@ -155,7 +152,12 @@ def tin_interpolate(
 
     xmin, ymin, xmax, ymax = bounds.total_bounds
     width, height = shape
-    grid_x, grid_y = np.meshgrid(np.linspace(xmax, xmin, width), np.linspace(ymin, ymax, height))
+    # Pixel centres of a north-up raster (row 0 = north edge, column 0 = west
+    # edge), the same grid ``rasterio.transform.from_bounds`` / ``save_raster``
+    # georeference the result with.
+    xs = xmin + (np.arange(width) + 0.5) * (xmax - xmin) / width
+    ys = ymax - (np.arange(height) + 0.5) * (ymax - ymin) / height
+    grid_x, grid_y = np.meshgrid(xs, ys)
     grid_z = interpolator(grid_x, grid_y)
 
     if fill_holes:
@@ -178,11 +180,12 @@ def bearing_from_vector(dx: np.ndarray | float, dy: np.ndarray | float) -> np.nd
     to its ``+x`` axis.
 
     Args:
-        dx: Eastward component(s) of the vector.
-        dy: Northward component(s) of the vector.
+        dx (np.ndarray | float): Eastward component(s) of the vector.
+        dy (np.ndarray | float): Northward component(s) of the vector.
 
     Returns:
-        Bearing(s) in degrees, ``0`` = north, ``90`` = east, wrapped to ``[0, 360)``.
+        np.ndarray | float: Bearing(s) in degrees, ``0`` = north, ``90`` = east,
+            wrapped to ``[0, 360)``.
     """
     return (90.0 - np.degrees(np.arctan2(dy, dx))) % 360.0
 
@@ -196,15 +199,15 @@ def fit_plane_gradient(x: np.ndarray, y: np.ndarray, z: np.ndarray, outlier_sigm
     street, a fence, DSM noise) do not dominate the estimated slope.
 
     Args:
-        x: Point x-coordinates (projected CRS, metres).
-        y: Point y-coordinates (projected CRS, metres).
-        z: Point elevations.
-        outlier_sigma: Residual standard-deviation threshold for the second,
-            robust fitting pass.
+        x (np.ndarray): Point x-coordinates (projected CRS, metres).
+        y (np.ndarray): Point y-coordinates (projected CRS, metres).
+        z (np.ndarray): Point elevations.
+        outlier_sigma (float): Residual standard-deviation threshold for the
+            second, robust fitting pass.
 
     Returns:
-        ``(dz/dx, dz/dy)``, the plane's gradient components. ``(nan, nan)`` if
-        fewer than 3 non-collinear points are available.
+        tuple[float, float]: ``(dz/dx, dz/dy)``; ``(nan, nan)`` if fewer than 3
+            points are available.
     """
     if len(x) < 3:
         return np.nan, np.nan
@@ -230,17 +233,16 @@ def exclude_buildings(
     """Remove building footprints (plus a safety buffer) from candidate ground areas.
 
     Args:
-        candidate_area: Polygons/points representing where ground samples might
-            be drawn from (e.g. a buffer around a street).
-        footprints: Building footprint polygons to exclude, or ``None`` to
+        candidate_area (gpd.GeoSeries): Areas ground samples may be drawn from
+            (e.g. a buffer around a street).
+        footprints (gpd.GeoSeries | None): Footprints to exclude, or ``None`` to
             leave ``candidate_area`` untouched.
-        buffer: Extra distance, in CRS units (metres), added around every
-            footprint before subtracting it, so that eaves, cast shadows and
-            DSM edge effects near a wall never leak into "ground" samples.
+        buffer (float): Distance (metres) added around every footprint before
+            subtracting it, to avoid eaves, shadows and DSM edge effects.
 
     Returns:
-        ``candidate_area`` with building footprints (dilated by ``buffer``)
-        subtracted, reprojected to ``candidate_area``'s CRS.
+        gpd.GeoSeries: ``candidate_area`` minus the buffered footprints, in
+            ``candidate_area``'s CRS.
     """
     if footprints is None or len(footprints) == 0:
         return candidate_area

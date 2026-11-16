@@ -35,7 +35,14 @@ from shapely.geometry import Polygon
 
 
 def _principal_direction(coords: list[tuple[float, float]]) -> float:
-    """Length-weighted circular mean edge bearing, folded to a [0, pi/2) range."""
+    """Length-weighted circular mean edge bearing, folded to a [0, pi/2) range.
+
+    Args:
+        coords (list[tuple[float, float]]): Closed ring coordinates.
+
+    Returns:
+        float: Dominant edge angle in radians, in ``[0, pi/2)``.
+    """
     coords = np.asarray(coords)
     seg = np.diff(coords, axis=0)
     lengths = np.hypot(seg[:, 0], seg[:, 1])
@@ -53,7 +60,16 @@ def _principal_direction(coords: list[tuple[float, float]]) -> float:
 
 
 def _snap_edges(coords: list[tuple[float, float]], principal: float) -> list[tuple[float, float, float]]:
-    """Return one (mid_x, mid_y, snapped_angle) triple per edge."""
+    """Snap every edge to the closest of the two orthogonal principal directions.
+
+    Args:
+        coords (list[tuple[float, float]]): Closed ring coordinates.
+        principal (float): Dominant edge angle in radians.
+
+    Returns:
+        list[tuple[float, float, float]]: One ``(mid_x, mid_y, snapped_angle)``
+            per non-degenerate edge.
+    """
     a0 = principal % np.pi
     a1 = (principal + np.pi / 2) % np.pi
     lines = []
@@ -72,6 +88,15 @@ def _snap_edges(coords: list[tuple[float, float]], principal: float) -> list[tup
 
 
 def _line_intersection(l1: tuple[float, float, float], l2: tuple[float, float, float]) -> tuple[float, float] | None:
+    """Intersect two infinite lines given as ``(x, y, angle)``.
+
+    Args:
+        l1 (tuple[float, float, float]): First line ``(x, y, angle)``.
+        l2 (tuple[float, float, float]): Second line ``(x, y, angle)``.
+
+    Returns:
+        tuple[float, float] | None: Intersection point, or ``None`` if parallel.
+    """
     x1, y1, a1 = l1
     x2, y2, a2 = l2
     d1 = np.array([np.cos(a1), np.sin(a1)])
@@ -89,14 +114,13 @@ def regularize(polygon: Polygon, simplify_tolerance: float) -> Polygon:
     """Simplify a pixel-derived polygon and snap its edges to a dominant right-angle grid.
 
     Args:
-        polygon: Input polygon, typically vectorized from a raster mask.
-        simplify_tolerance: Douglas-Peucker tolerance (CRS units, usually the
-            pixel size) applied before angle snapping.
+        polygon (Polygon): Input polygon, typically vectorized from a raster mask.
+        simplify_tolerance (float): Douglas-Peucker tolerance (CRS units,
+            usually the pixel size) applied before angle snapping.
 
     Returns:
-        The regularized polygon, or the (simplified) input polygon unchanged
-        if regularization is not numerically well-posed (degenerate/too-small
-        shapes).
+        Polygon: The regularized polygon, or the (simplified) input if
+            regularization is not well-posed.
     """
     simplified = polygon.simplify(simplify_tolerance, preserve_topology=True)
     if simplified.is_empty or not isinstance(simplified, Polygon):

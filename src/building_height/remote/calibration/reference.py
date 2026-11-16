@@ -15,6 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import geopandas as gpd
+from building_height.preprocessing import area_of_interest
 
 
 def run_reference_building_height(
@@ -22,18 +23,23 @@ def run_reference_building_height(
     footprints: gpd.GeoDataFrame,
     resolution: tuple[float, float] = (1.0, 1.0),
 ) -> gpd.GeoDataFrame:
-    """Runs building_height's from_buildings DTM method (the most
-    accurate of its three, appropriate here since this is, by
-    definition, the tier with a real high-resolution DSM) plus its
-    height extraction, returning id + building_height (renamed
-    height_reference to make its role explicit downstream)."""
+    """Run building_height's ``from_buildings`` DTM and height extraction on a local DSM.
+
+    Args:
+        dsm_path (str | Path): Path to the local high-resolution DSM.
+        footprints (gpd.GeoDataFrame): Footprints with ``id`` and ``geometry``.
+        resolution (tuple[float, float]): ``(x, y)`` pixel size in metres.
+
+    Returns:
+        gpd.GeoDataFrame: ``id`` and ``height_reference`` columns.
+    """
     from building_height import dtm, height
     from building_height._raster import resolve_nodata, save_raster
 
     footprints_utm = footprints[["id", "geometry"]].to_crs(footprints.estimate_utm_crs()).copy()
     dsm_path = str(dsm_path)
     nodata = resolve_nodata(dsm_path)
-    aoi = gpd.GeoSeries([footprints_utm.union_all().buffer(100)], crs=footprints_utm.crs)
+    aoi = area_of_interest(footprints_utm, margin=100, crs=footprints_utm.crs)
 
     dtm_array = dtm.from_buildings(
         dsm_path, footprints_utm, resolution=resolution, area_of_interest=aoi, nodata=nodata

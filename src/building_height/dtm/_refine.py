@@ -28,6 +28,17 @@ from .._geometry import nearest_neighbor_gradient, tin_interpolate
 
 
 def _reject_by_neighbor_gradient(points: gpd.GeoDataFrame, resolution: tuple[float, float], max_gradient: float, neighbor_search_radius: float) -> gpd.GeoDataFrame:
+    """Drop seeds whose local nearest-neighbour gradient is too steep (coarse then fine).
+
+    Args:
+        points (gpd.GeoDataFrame): Seed points with a ``height`` column.
+        resolution (tuple[float, float]): ``(x, y)`` pixel size in metres.
+        max_gradient (float): Maximum accepted slope.
+        neighbor_search_radius (float): Maximum neighbour distance (metres).
+
+    Returns:
+        gpd.GeoDataFrame: The surviving points.
+    """
     for k in (50, 10):
         points = points.copy()
         points["gradient"] = nearest_neighbor_gradient(points, value_column="height", k=k, min_distance=neighbor_search_radius)
@@ -37,6 +48,18 @@ def _reject_by_neighbor_gradient(points: gpd.GeoDataFrame, resolution: tuple[flo
 
 
 def _reject_by_surface_gradient(points: gpd.GeoDataFrame, dtm: np.ndarray, img_bounds: gpd.GeoSeries, max_gradient: float, nodata: float) -> tuple[gpd.GeoDataFrame, bool]:
+    """Drop seeds lying on a steep patch of the interpolated surface.
+
+    Args:
+        points (gpd.GeoDataFrame): Seed points with a ``height`` column.
+        dtm (np.ndarray): Interpolated surface (``NaN`` outside the data).
+        img_bounds (gpd.GeoSeries): Raster extent and CRS.
+        max_gradient (float): Maximum accepted surface gradient.
+        nodata (float): Fill value for masked gradient pixels.
+
+    Returns:
+        tuple[gpd.GeoDataFrame, bool]: The kept points and whether any were dropped.
+    """
     masked = np.ma.masked_where(np.isnan(dtm), dtm)
     surface_gradient = np.sqrt(np.gradient(masked, axis=0) ** 2 + np.gradient(masked, axis=1) ** 2).filled(nodata)
 
@@ -44,8 +67,9 @@ def _reject_by_surface_gradient(points: gpd.GeoDataFrame, dtm: np.ndarray, img_b
     width_span, height_span = xmax - xmin, ymax - ymin
     px = points.to_crs(img_bounds.crs).geometry.x.to_numpy()
     py = points.to_crs(img_bounds.crs).geometry.y.to_numpy()
-    col = np.round((px - xmin) / width_span * (surface_gradient.shape[1] - 1)).astype(int)
-    row = np.round((py - ymin) / height_span * (surface_gradient.shape[0] - 1)).astype(int)
+    # North-up grid (see tin_interpolate): row 0 is the northern edge.
+    col = np.floor((px - xmin) / width_span * surface_gradient.shape[1]).astype(int)
+    row = np.floor((ymax - py) / height_span * surface_gradient.shape[0]).astype(int)
 
     point_gradient = np.zeros(len(points))
     for di in (-1, 0, 1):
@@ -69,6 +93,14 @@ def _smooth_preserving_nodata(dtm: np.ndarray, resolution: tuple[float, float], 
     smoothed indicator of "was this pixel valid" (normalized/"NaN-aware"
     convolution): pixels far from any valid data (smoothed weight ~0) are
     restored to ``NaN`` rather than divided by ~0.
+
+    Args:
+        dtm (np.ndarray): Raster with ``NaN`` gaps.
+        resolution (tuple[float, float]): ``(x, y)`` pixel size in metres.
+        smoothing_sigma (float): Gaussian sigma in metres.
+
+    Returns:
+        np.ndarray: The smoothed raster, ``NaN`` far from valid data.
     """
     sigma_px = (smoothing_sigma / resolution[1], smoothing_sigma / resolution[0])
     valid = ~np.isnan(dtm)
@@ -98,22 +130,23 @@ def refine_and_interpolate(
     """Reject unreliable ground seeds and interpolate the rest into a DTM raster.
 
     Args:
-        points: Candidate ground points with a ``height`` column.
-        img_bounds: Output raster extent and CRS.
-        resolution: ``(x, y)`` output resolution in metres.
-        max_gradient: Maximum accepted slope (elevation units per metre).
-        nodata: Nodata sentinel used to fill the output outside the interpolated area.
-        smooth: Whether to Gaussian-smooth the final DTM.
-        smoothing_sigma: Gaussian smoothing sigma/radius in metres.
-        neighbor_search_radius: Maximum neighbour distance (metres) considered
-            when estimating each seed's local gradient; should be a few times
-            the typical spacing between seed points, or every point risks
-            having no neighbour within range and being dropped.
+        points (gpd.GeoDataFrame): Candidate ground points with a ``height`` column.
+        img_bounds (gpd.GeoSeries): Output raster extent and CRS.
+        resolution (tuple[float, float]): ``(x, y)`` output resolution in metres.
+        max_gradient (float): Maximum accepted slope (elevation units per metre).
+        nodata (float): Nodata sentinel used outside the interpolated area.
+        smooth (bool): Whether to Gaussian-smooth the final DTM.
+        smoothing_sigma (float): Gaussian smoothing sigma in metres.
+        neighbor_search_radius (float): Maximum neighbour distance (metres) used
+            to estimate each seed's local gradient; should be a few times the
+            typical seed spacing.
 
     Returns:
-        ``(dtm, points)``: the 2-D ``numpy.ndarray`` DTM raster, and the
-        ground seed points (with ``height`` column) that survived filtering
-        and were actually used for the final interpolation.
+        tuple[np.ndarray, gpd.GeoDataFrame]: The DTM raster and the seed points
+            used for the final interpolation.
+
+    Raises:
+        ValueError: If fewer than 3 seeds survive gradient filtering.
     """
     points = _reject_by_neighbor_gradient(points, resolution, max_gradient, neighbor_search_radius)
     if len(points) < 3:

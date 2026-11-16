@@ -20,15 +20,15 @@ def gradient_field(elevation: np.ndarray, invalid: np.ndarray, resolution: tuple
     """Compute a smoothed gradient magnitude and bearing field for one elevation window.
 
     Args:
-        elevation: 2-D elevation array.
-        invalid: Boolean mask, ``True`` where ``elevation`` is nodata/NaN.
-        resolution: ``(x, y)`` pixel size in metres.
+        elevation (np.ndarray): 2-D elevation array.
+        invalid (np.ndarray): Boolean mask, ``True`` where ``elevation`` is nodata/NaN.
+        resolution (tuple[float, float]): ``(x, y)`` pixel size in metres.
 
     Returns:
-        ``(magnitude, bearing_deg, magnitude_smoothed)``: raw gradient
-        magnitude, gradient bearing in degrees (``[0, 360)``, clockwise from
-        north), and a 3x3-median-filtered magnitude used for discontinuity
-        detection.
+        tuple[np.ndarray, np.ndarray, np.ndarray]: ``(magnitude, bearing_deg, magnitude_smoothed)``: raw gradient
+            magnitude, gradient bearing in degrees (``[0, 360)``, clockwise from
+            north), and a 3x3-median-filtered magnitude used for discontinuity
+            detection.
     """
     filled = elevation.copy()
     if invalid.any():

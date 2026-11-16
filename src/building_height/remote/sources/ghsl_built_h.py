@@ -60,18 +60,46 @@ MAX_PLAUSIBLE_HEIGHT_M = 300.0
 
 
 def _tile_for_point(lat: float, lon: float) -> tuple[int, int]:
+    """Return the GHS-BUILT-H tile containing a point.
+
+    Args:
+        lat (float): Latitude in degrees.
+        lon (float): Longitude in degrees.
+
+    Returns:
+        tuple[int, int]: ``(row, col)`` tile indices.
+    """
     col = math.floor((lon + 180) / 10) + 1
     row = math.floor((90 - lat) / 10) + 1
     return row, col
 
 
 def _tiles_covering_bounds(geometry_wgs84: BaseGeometry) -> list[tuple[int, int]]:
+    """Return the tiles touched by a geometry's bounding-box corners.
+
+    Args:
+        geometry_wgs84 (BaseGeometry): Geometry in EPSG:4326.
+
+    Returns:
+        list[tuple[int, int]]: Sorted ``(row, col)`` tile indices.
+    """
     minx, miny, maxx, maxy = geometry_wgs84.bounds
     corners = [(minx, miny), (minx, maxy), (maxx, miny), (maxx, maxy)]
     return sorted({_tile_for_point(lat, lon) for lon, lat in corners})
 
 
 def _download_tile(row: int, col: int, cache_dir: Path) -> Path | None:
+    """Download and extract one GHS-BUILT-H tile, reusing the cache.
+
+    Args:
+        row (int): Tile row.
+        col (int): Tile column.
+        cache_dir (Path): Tile cache directory.
+
+    Returns:
+        Path | None: Path to the extracted GeoTIFF, or ``None`` if the tile
+            does not exist (404).
+    """
     inner_name = TILE_INNER_TIF_TEMPLATE.format(row=row, col=col)
     extracted_path = cache_dir / inner_name
     if extracted_path.exists():
@@ -99,17 +127,15 @@ def _download_tile(row: int, col: int, cache_dir: Path) -> Path | None:
 def sample_ghsl_height(
     footprints: gpd.GeoDataFrame, cache_dir: Path
 ) -> pd.Series:
-    """Samples GHS-BUILT-H ANBH at each footprint's representative point.
+    """Sample GHS-BUILT-H ANBH at each footprint's representative point.
 
     Args:
-        footprints: GeoDataFrame with an "id" column and polygon geometry
-            in EPSG:4326.
-        cache_dir: where downloaded tiles are cached, gitignored.
+        footprints (gpd.GeoDataFrame): Footprints with an ``id`` column, in EPSG:4326.
+        cache_dir (Path): Tile cache directory.
 
     Returns:
-        A pandas Series indexed like footprints["id"], with the sampled
-        height in meters, or NaN where no tile covers the point or the
-        value falls outside the plausible range.
+        pd.Series: Height in metres indexed by ``id``, NaN where no tile
+            covers the point or the value is implausible.
     """
     aoi = footprints.geometry.union_all()
     tiles = _tiles_covering_bounds(aoi)
@@ -144,18 +170,17 @@ def sample_ghsl_height(
 
 
 def _sample_points_across_tiles(points: gpd.GeoSeries, tile_paths: list[Path]) -> pd.Series:
-    """Samples a whole set of points against a small set of raster tiles
-    using rasterio's own batched sample() (implemented in C), instead of
-    a Python loop doing one .index() + windowed read per building. For
-    each tile, only the points whose coordinates actually fall inside
-    that tile's bounds are sent to sample(), found with a single
-    vectorized numpy comparison across all points at once rather than a
-    per-point Python check.
+    """Sample points across raster tiles with rasterio's batched ``sample()``.
 
-    First-tile-wins for a point covered by more than one tile (the same
-    behaviour the original per-point loop had), and this only matters at
-    a tile boundary, where adjacent tiles' values are essentially
-    identical anyway.
+    Each tile only receives the points inside its bounds. First tile wins
+    for points on a tile boundary.
+
+    Args:
+        points (gpd.GeoSeries): Points in the tiles' CRS.
+        tile_paths (list[Path]): Raster tiles to sample.
+
+    Returns:
+        pd.Series: Sampled values (positional index), NaN where uncovered or nodata.
     """
     xs = points.x.to_numpy()
     ys = points.y.to_numpy()

@@ -1,8 +1,6 @@
 # `building_height.dtm`
 
-Three independent methods for extracting a Digital Terrain Model from the
-DSM. See [Methodology → Digital Terrain Model](../methodology.md#digital-terrain-model-dtm)
-for the algorithm behind each.
+Four DTM methods. See [Methodology → DTM](../methodology.md#digital-terrain-model-dtm).
 
 ::: building_height.dtm
     options:
@@ -10,3 +8,5 @@ for the algorithm behind each.
         - from_streets
         - from_statistics
         - from_buildings
+        - from_global
+        - estimate_vertical_offset

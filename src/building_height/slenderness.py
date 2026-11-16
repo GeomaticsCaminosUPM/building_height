@@ -30,14 +30,13 @@ def slenderness(footprints: gpd.GeoDataFrame, height_column: str = "building_hei
     """Compute height / horizontal-size slenderness for a set of footprints.
 
     Args:
-        footprints: GeoDataFrame of building footprint polygons with a
-            ``height_column`` holding each building's height.
-        height_column: Name of the column in ``footprints`` holding building height.
+        footprints (gpd.GeoDataFrame): Footprint polygons with a ``height_column``.
+        height_column (str): Name of the column holding building height.
 
     Returns:
-        A list aligned with ``footprints.index``: ``height / a``, where ``a``
-        is the longer side of each footprint's minimum rotated bounding box
-        (from ``footprint_attributes.direction.bbox``).
+        list[float]: ``height / a`` per footprint (aligned with
+            ``footprints.index``), ``a`` being the longer side of the minimum
+            rotated bounding box.
     """
     L1, _, L2, _, _ = direction.bbox(footprints, mode="all")
     a = np.maximum(np.asarray(L1, dtype=float), np.asarray(L2, dtype=float))

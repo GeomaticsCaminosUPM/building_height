@@ -34,6 +34,14 @@ _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
 
 def _is_retryable(exc: Exception) -> bool:
+    """Return whether a request failure is likely transient.
+
+    Args:
+        exc (Exception): The raised exception.
+
+    Returns:
+        bool: ``True`` for timeouts, connection errors, 429 and 5xx responses.
+    """
     if isinstance(exc, (requests.exceptions.Timeout, requests.exceptions.ConnectionError)):
         return True
     if isinstance(exc, requests.exceptions.HTTPError):
@@ -49,33 +57,29 @@ def request_with_retry(
     backoff_seconds: float = DEFAULT_BACKOFF_SECONDS,
     ignore_status_codes: frozenset[int] = frozenset(),
 ) -> requests.Response:
-    """Calls request_fn, retrying on transient failures only.
+    """Call ``request_fn``, retrying on transient failures only.
 
     Args:
-        request_fn: a zero-argument callable that performs one HTTP
-            request and returns a requests.Response, e.g.
-            lambda: requests.get(url, timeout=30). Called again from
-            scratch on each retry, not resumed.
-        description: short human-readable label for log messages, e.g.
-            "GHS-BUILT-H tile R8_C12".
-        max_attempts: total attempts including the first, not extra
-            retries on top of it.
-        backoff_seconds: base delay before the second attempt, doubled
-            on each subsequent attempt (2s, 4s, 8s, ... for the default).
-        ignore_status_codes: status codes that are a real, meaningful
-            answer rather than a failure, e.g. {404} for "this tile
-            does not exist here" (an all-ocean GBA cell, a withheld
-            Copernicus tile). Returned as-is without calling
-            raise_for_status() or retrying, so the caller can inspect
-            response.status_code itself.
+        request_fn (Callable[[], requests.Response]): Zero-argument callable
+            performing one HTTP request, e.g.
+            ``lambda: requests.get(url, timeout=30)``; re-called on each retry.
+        description (str): Short label for log messages, e.g.
+            ``"GHS-BUILT-H tile R8_C12"``.
+        max_attempts (int): Total attempts, including the first.
+        backoff_seconds (float): Delay before the second attempt, doubled on
+            each subsequent one.
+        ignore_status_codes (frozenset[int]): Status codes that are a real
+            answer rather than a failure (e.g. ``{404}`` for a missing tile);
+            returned as-is without raising or retrying.
 
     Returns:
-        The successful response, or a response whose status is in
-        ignore_status_codes, in either case without raising.
+        requests.Response: The successful response, or one whose status is
+            in ``ignore_status_codes``.
 
     Raises:
-        The last exception seen, once max_attempts is exhausted, or
-        immediately for a non-retryable failure.
+        requests.exceptions.RequestException: The last exception, once
+            ``max_attempts`` is exhausted, or immediately for a
+            non-retryable failure.
     """
     last_exc: Exception | None = None
     for attempt in range(1, max_attempts + 1):

@@ -28,15 +28,15 @@ def lowest_significant_mode(
     """Elevation of the lowest statistically significant histogram mode in a pixel window.
 
     Args:
-        pixels: Elevation samples (any shape, flattened internally).
-        nodata: Nodata sentinel to discard.
-        min_valid_count: Minimum number of valid pixels required to attempt an estimate.
-        max_flat_range: Maximum elevation range (metres) accepted as a single
+        pixels (np.ndarray): Elevation samples (any shape, flattened internally).
+        nodata (float): Nodata sentinel to discard.
+        min_valid_count (float): Minimum number of valid pixels required to attempt an estimate.
+        max_flat_range (float): Maximum elevation range (metres) accepted as a single
             homogeneous surface when no histogram mode stands out.
-        bins: Number of histogram bins.
+        bins (int): Number of histogram bins.
 
     Returns:
-        The estimated ground elevation, or ``None`` if unreliable.
+        float | None: The estimated ground elevation, or ``None`` if unreliable.
     """
     values = np.asarray(pixels).flatten()
     values = values[~np.isnan(values)]

@@ -41,7 +41,15 @@ _NEGATIVE_STYLE = 'color:#c0392b;font-weight:600'
 
 
 def _display_column(gdf: gpd.GeoDataFrame, column: str) -> str:
-    """Add (or reuse) a `{column}__display` column: the value formatted as HTML, red if negative."""
+    """Add (or reuse) a `{column}__display` column: the value formatted as HTML, red if negative.
+
+    Args:
+        gdf (gpd.GeoDataFrame): Frame to add the column to (modified in place).
+        column (str): Numeric column to format.
+
+    Returns:
+        str: Name of the display column.
+    """
     display_column = f"{column}__display"
     if display_column not in gdf.columns:
         gdf[display_column] = gdf[column].apply(
@@ -68,36 +76,32 @@ def height_comparison_map(
     """Build an interactive map comparing a value computed by two or three methods, per building.
 
     Args:
-        comparison: GeoDataFrame with a ``geometry`` column, ``column_a``,
+        comparison (gpd.GeoDataFrame): Frame with ``geometry``, ``column_a``,
             ``column_b`` and, if given, ``column_c``.
-        column_a: Name of the first value's column.
-        column_b: Name of the second value's column.
-        label_a: Human-readable label for ``column_a``'s own layer/tooltip/legend.
-        label_b: Human-readable label for ``column_b``'s own layer/tooltip/legend.
-        short_label_a: Shorter form of ``label_a`` used where it's combined
-            with other text (a difference layer, the point-overlay layer)
-            and a long label would get repetitive/unwieldy. Defaults to ``label_a``.
-        short_label_b: Shorter form of ``label_b``; defaults to ``label_b``.
-        points_a: Optional DTM ground seed points behind ``column_a`` (e.g.
-            ``dtm.from_streets(..., return_points=True)``'s second return
-            value), shown as blue circle markers.
-        points_b: Optional DTM ground seed points behind ``column_b``, shown
-            as orange square markers.
-        column_c: Optional name of a third value's column (e.g. from
-            ``dtm.from_buildings``). If given, adds a third value layer and
-            its differences against A and B.
-        label_c: Human-readable label for ``column_c``'s own layer/tooltip/legend.
-        short_label_c: Shorter form of ``label_c``; defaults to ``label_c``.
-        points_c: Optional DTM ground seed points behind ``column_c``, shown
-            as green triangle markers.
+        column_a (str): Name of the first value's column.
+        column_b (str): Name of the second value's column.
+        label_a (str): Human-readable label for ``column_a``'s layer/tooltip/legend.
+        label_b (str): Human-readable label for ``column_b``'s layer/tooltip/legend.
+        short_label_a (str | None): Shorter ``label_a`` used in difference and
+            point-overlay layer names. Defaults to ``label_a``.
+        short_label_b (str | None): Shorter form of ``label_b``; defaults to ``label_b``.
+        points_a (gpd.GeoDataFrame | None): DTM ground seed points behind
+            ``column_a`` (e.g. from ``dtm.from_streets(..., return_points=True)``),
+            shown as blue circles.
+        points_b (gpd.GeoDataFrame | None): Seed points behind ``column_b``,
+            shown as orange squares.
+        column_c (str | None): Optional third value's column (e.g. from
+            ``dtm.from_buildings``); adds its layer and differences against A and B.
+        label_c (str): Human-readable label for ``column_c``'s layer/tooltip/legend.
+        short_label_c (str | None): Shorter form of ``label_c``; defaults to ``label_c``.
+        points_c (gpd.GeoDataFrame | None): Seed points behind ``column_c``,
+            shown as green triangles.
 
     Returns:
-        A ``folium.Map`` with one mutually-exclusive layer per value column
-        given plus one per pairwise difference, each with its own legend,
-        switchable via the layer control in the corner; plus, for every
-        points argument given, an independently-toggleable marker layer of
-        that method's DTM ground seed points. Negative values (physically
-        impossible for a height) are shown in red in their tooltip.
+        folium.Map: One mutually-exclusive layer per value column plus one per
+            pairwise difference, each with its own legend; plus an
+            independently-toggleable marker layer per points argument given.
+            Negative values are shown in red in their tooltip.
     """
     short_label_a = short_label_a or label_a
     short_label_b = short_label_b or label_b

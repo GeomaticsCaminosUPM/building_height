@@ -17,7 +17,15 @@ from ._gradient_field import gradient_field
 
 
 def _grow_labels(labels: np.ndarray, invalid: np.ndarray) -> np.ndarray:
-    """Assign every zero/invalid pixel the label of its nearest labelled pixel."""
+    """Assign every zero/invalid pixel the label of its nearest labelled pixel.
+
+    Args:
+        labels (np.ndarray): Integer label array, ``0`` = unlabelled.
+        invalid (np.ndarray): Boolean nodata mask; reset to ``0`` after growing.
+
+    Returns:
+        np.ndarray: The grown label array.
+    """
     idx = scipy.ndimage.distance_transform_edt(labels == 0, return_distances=False, return_indices=True)
     grown = labels[tuple(idx)]
     grown[invalid] = 0
@@ -25,6 +33,17 @@ def _grow_labels(labels: np.ndarray, invalid: np.ndarray) -> np.ndarray:
 
 
 def _discontinuity_threshold(magnitude: np.ndarray, invalid: np.ndarray, k: float, floor: float) -> float:
+    """Return the gradient magnitude above which a pixel is a discontinuity.
+
+    Args:
+        magnitude (np.ndarray): Gradient magnitude array.
+        invalid (np.ndarray): Boolean nodata mask.
+        k (float): Robust (MAD-based) standard deviations above the median.
+        floor (float): Minimum threshold.
+
+    Returns:
+        float: ``max(median + k * MAD, floor)``.
+    """
     sample = magnitude[~invalid]
     median = np.median(sample)
     mad = np.median(np.abs(sample - median)) * 1.4826
@@ -32,6 +51,16 @@ def _discontinuity_threshold(magnitude: np.ndarray, invalid: np.ndarray, k: floa
 
 
 def _merge_small_parts(labels: np.ndarray, invalid: np.ndarray, min_pixels: int) -> np.ndarray:
+    """Merge parts smaller than ``min_pixels`` into their nearest larger neighbour.
+
+    Args:
+        labels (np.ndarray): Integer part labels.
+        invalid (np.ndarray): Boolean nodata mask.
+        min_pixels (int): Minimum part size in pixels.
+
+    Returns:
+        np.ndarray: The relabelled array.
+    """
     sizes = scipy.ndimage.sum(np.ones_like(labels), labels, index=np.arange(1, labels.max() + 1))
     small = set(np.where(sizes < min_pixels)[0] + 1)
     if not small:
@@ -54,18 +83,19 @@ def segment_roof(
     """Segment one footprint's pixel window into gradient-continuous roof parts.
 
     Args:
-        elevation: 2-D DSM elevation array for the footprint window.
-        invalid: Boolean mask, ``True`` where ``elevation`` is nodata/NaN.
-        resolution: ``(x, y)`` pixel size in metres.
-        gradient_threshold_k: Robust (MAD-based) standard deviations above the
-            roof's median gradient magnitude a pixel must exceed to be a boundary.
-        min_gradient_threshold: Absolute floor for the discontinuity threshold.
-        min_area_fraction: Minimum part size, as a fraction of valid pixels,
-            below which a part is merged into its nearest larger neighbour.
+        elevation (np.ndarray): 2-D DSM elevation array for the footprint window.
+        invalid (np.ndarray): Boolean mask, ``True`` where ``elevation`` is nodata/NaN.
+        resolution (tuple[float, float]): ``(x, y)`` pixel size in metres.
+        gradient_threshold_k (float): Robust (MAD-based) standard deviations
+            above the roof's median gradient magnitude a pixel must exceed to
+            be a boundary.
+        min_gradient_threshold (float): Absolute floor for the discontinuity threshold.
+        min_area_fraction (float): Minimum part size, as a fraction of valid
+            pixels, below which a part is merged into its nearest larger neighbour.
 
     Returns:
-        ``(labels, magnitude, bearing_deg)``: integer part labels (0 = invalid
-        pixel), and the gradient magnitude/bearing fields used to derive them.
+        tuple[np.ndarray, np.ndarray, np.ndarray]: ``(labels, magnitude, bearing_deg)``: integer part labels (0 = invalid
+            pixel), and the gradient magnitude/bearing fields used to derive them.
     """
     if invalid.all():
         z = np.zeros_like(elevation)

@@ -60,13 +60,12 @@ def validate_crs(src: "rio.io.DatasetReader | rio.io.DatasetWriter | dict | CRS 
     their standard EPSG code.
 
     Args:
-        src: An open rasterio dataset, a rasterio profile dict, a
-            ``pyproj.CRS``, an EPSG code (``int``), a CRS string, or anything
-            exposing a ``.crs`` attribute.
+        src (rio.io.DatasetReader | rio.io.DatasetWriter | dict | CRS | str | int):
+            Open dataset, profile dict, ``pyproj.CRS``, EPSG code, CRS string,
+            or anything with a ``.crs`` attribute.
 
     Returns:
-        The EPSG code (``int``) when it can be resolved from a proj4 string,
-        otherwise the resolved ``pyproj.CRS``.
+        int | CRS: The EPSG code when resolvable, otherwise the ``pyproj.CRS``.
 
     Raises:
         ValueError: If the CRS is a ``LOCAL_CS`` definition that is not in the
@@ -115,10 +114,10 @@ def get_crs(file: str) -> int | CRS:
     """Return the (validated) CRS of a raster file.
 
     Args:
-        file: Path to a raster file readable by rasterio.
+        file (str): Path to a raster file readable by rasterio.
 
     Returns:
-        The EPSG code or ``pyproj.CRS`` of the raster, see :func:`validate_crs`.
+        int | CRS: EPSG code or ``pyproj.CRS`` of the raster, see :func:`validate_crs`.
     """
     try:
         src = rio.open(file, "r+")
@@ -134,12 +133,12 @@ def raster_bounds(file: str, crs=None) -> gpd.GeoSeries:
     """Return the rectangular footprint of a raster as a one-element GeoSeries.
 
     Args:
-        file: Path to a raster file.
-        crs: Optional target CRS to reproject the bounding box to.
+        file (str): Path to a raster file.
+        crs (Any): Optional target CRS to reproject the bounding box to.
 
     Returns:
-        A ``geopandas.GeoSeries`` with a single ``shapely.Polygon`` (the raster
-        extent) in the raster's native CRS, or reprojected to ``crs`` if given.
+        gpd.GeoSeries: One polygon (the raster extent) in the raster's CRS, or
+            in ``crs`` if given.
     """
     try:
         src = rio.open(file, "r+")
@@ -168,12 +167,12 @@ def projected_bounds(dsm_path: str, area_of_interest: gpd.GeoSeries | None = Non
     native CRS (:func:`sample_raster` reprojects geometries per-call).
 
     Args:
-        dsm_path: Path to the DSM raster.
-        area_of_interest: Optional area restricting the extent; defaults to
-            the DSM's own bounds.
+        dsm_path (str): Path to the DSM raster.
+        area_of_interest (gpd.GeoSeries | None): Optional area restricting the
+            extent; defaults to the DSM's own bounds.
 
     Returns:
-        A one-element ``geopandas.GeoSeries`` in a projected CRS.
+        gpd.GeoSeries: One-element series in a projected CRS.
     """
     bounds = raster_bounds(dsm_path) if area_of_interest is None else area_of_interest.to_crs(get_crs(dsm_path))
     if not bounds.crs.is_projected:
@@ -185,14 +184,13 @@ def resolution_to_shape(file: "str | gpd.GeoSeries", resolution: tuple[float, fl
     """Convert a target ground sampling distance into an output raster shape.
 
     Args:
-        file: Raster path, or a GeoSeries describing the area of interest
-            (its total bounds are used).
-        resolution: ``(x_resolution, y_resolution)`` in metres (or the units of
-            the raster's estimated UTM CRS).
+        file (str | gpd.GeoSeries): Raster path, or a GeoSeries whose total
+            bounds define the area of interest.
+        resolution (tuple[float, float]): ``(x, y)`` resolution in metres.
 
     Returns:
-        ``(width, height)`` in pixels such that the projected extent divided
-        by ``resolution`` rounds up to a whole number of pixels.
+        tuple[int, int]: ``(width, height)`` in pixels (projected extent
+            divided by ``resolution``, rounded up).
     """
     img_bounds = raster_bounds(file) if isinstance(file, str) else file.copy()
     img_bounds = img_bounds.to_crs(img_bounds.estimate_utm_crs())
@@ -225,14 +223,14 @@ def resolve_nodata(file: str, nodata: float | None = None, sentinel_threshold: f
     elevations as nodata can be caught.
 
     Args:
-        file: Path to the raster.
-        nodata: Explicit nodata value, or ``None`` to resolve automatically.
-        sentinel_threshold: Elevation below which a value is plausible only as
-            a nodata sentinel, not a real measurement.
-        preview_pixels: Approximate number of pixels read for inference.
+        file (str): Path to the raster.
+        nodata (float | None): Explicit nodata value, or ``None`` to resolve automatically.
+        sentinel_threshold (float): Elevation below which a value can only be
+            a nodata sentinel.
+        preview_pixels (int): Approximate number of pixels read for inference.
 
     Returns:
-        The resolved nodata value (a float, possibly ``nan``).
+        float: The resolved nodata value (possibly ``nan``).
     """
     if nodata is not None:
         return nodata
@@ -289,28 +287,24 @@ def sample_raster(
     ``function``.
 
     Args:
-        file: Path to the raster to sample.
-        geometry: Geometries to sample under, one raster window per row. If
-            ``None``, the whole (resampled) raster array is returned.
-        resolution: Target ``(x, y)`` ground sampling distance, converted to a
-            ``shape`` via the raster's own bounds. Ignored if ``shape`` is
-            given; if both are ``None`` the raster's native resolution is used.
-        shape: Target ``(width, height)`` in pixels. Takes priority over
-            ``resolution`` (useful to pass a shape computed from a smaller
-            area of interest than the raster's own extent).
-        nodata: Value assigned to pixels outside each geometry.
-        function: Optional reducer applied to each sampled pixel window.
-            Called as ``function(pixel_array)``; if it returns a tuple it is
-            converted to a ``pandas.Series`` (so it expands into multiple
-            output columns when used inside ``GeoDataFrame.apply``-like flows).
-        all_touched: Passed through to ``rasterio.mask.mask``: if ``True``, all
-            pixels touched by the geometry boundary are included, not only
-            pixel centers inside it.
-        crop: If ``True``, crop the output window to the geometry bounds.
+        file (str): Path to the raster to sample.
+        geometry (gpd.GeoSeries | None): Geometries to sample under, one window
+            per row. If ``None``, the whole (resampled) raster array is returned.
+        resolution (tuple[float, float] | None): Target ``(x, y)`` ground
+            sampling distance. Ignored if ``shape`` is given; if both are
+            ``None`` the native resolution is used.
+        shape (tuple[int, int] | None): Target ``(width, height)`` in pixels;
+            takes priority over ``resolution``.
+        nodata (float): Value assigned to pixels outside each geometry.
+        function (Callable | None): Optional reducer called as
+            ``function(pixel_array)``; tuple results become a ``pandas.Series``.
+        all_touched (bool): Passed to ``rasterio.mask.mask``: include every
+            pixel touched by the geometry, not only those with centres inside.
+        crop (bool): If ``True``, crop the output window to the geometry bounds.
 
     Returns:
-        A ``pandas.Series`` aligned with ``geometry``, one sampled/reduced
-        value (or pixel array) per row.
+        pd.Series: One sampled/reduced value (or pixel array) per geometry,
+            aligned with ``geometry``.
     """
     if geometry is None:
         with rio.open(file) as src:
@@ -352,17 +346,19 @@ def iter_windows(
     footprint dataset.
 
     Args:
-        file: Path to the raster to sample.
-        geometry: Geometries to sample under, one window per row, in order.
-        resolution: Target ``(x, y)`` ground sampling distance; see :func:`sample_raster`.
-        shape: Target ``(width, height)`` in pixels; takes priority over ``resolution``.
-        nodata: Value assigned to pixels outside each geometry.
-        all_touched: Passed through to ``rasterio.mask.mask``.
-        crop: If ``True``, crop each yielded window to its geometry's bounds.
+        file (str): Path to the raster to sample.
+        geometry (gpd.GeoSeries): Geometries to sample under, one window per row, in order.
+        resolution (tuple[float, float] | None): Target ``(x, y)`` ground sampling
+            distance; see :func:`sample_raster`.
+        shape (tuple[int, int] | None): Target ``(width, height)`` in pixels;
+            takes priority over ``resolution``.
+        nodata (float): Value assigned to pixels outside each geometry.
+        all_touched (bool): Passed through to ``rasterio.mask.mask``.
+        crop (bool): If ``True``, crop each yielded window to its geometry's bounds.
 
     Yields:
-        One ``(bands, rows, cols)`` array per geometry (``None`` for an empty
-        geometry or one that does not overlap the raster), in ``geometry`` order.
+        np.ndarray | None: One ``(bands, rows, cols)`` array per geometry, in
+            order (``None`` for an empty or non-overlapping geometry).
     """
     with rio.open(file) as src:
         reprojected = geometry.geometry.to_crs(src.crs)
@@ -392,6 +388,19 @@ def iter_windows(
 
 
 def _iter_masked(src, geometry: gpd.GeoSeries, nodata: float, all_touched: bool, crop: bool):
+    """Mask an open raster with each geometry in turn.
+
+    Args:
+        src (rio.io.DatasetReader): Open raster dataset.
+        geometry (gpd.GeoSeries): Geometries in the raster's CRS.
+        nodata (float): Value assigned to pixels outside each geometry.
+        all_touched (bool): Passed through to ``rasterio.mask.mask``.
+        crop (bool): Crop each window to its geometry's bounds.
+
+    Yields:
+        np.ndarray | None: Masked window per geometry, ``None`` if empty or
+            non-overlapping.
+    """
     for geom in geometry:
         if geom is None or geom.is_empty:
             yield None
@@ -409,12 +418,14 @@ def save_raster(output_path: str, array: np.ndarray, bounds: gpd.GeoSeries, driv
     """Write a ``(bands, rows, cols)`` or ``(rows, cols)`` array to a georeferenced raster.
 
     Args:
-        output_path: Destination file path (extension is derived from ``driver``).
-        array: Pixel data, shape ``(rows, cols)`` or ``(bands, rows, cols)``.
-        bounds: GeoSeries whose total bounds and CRS define the raster extent
-            and spatial reference.
-        driver: GDAL short driver name, currently ``"GTiff"``, ``"PNG"`` or ``"JPEG"``.
-        nodata: Nodata value to store in the raster metadata.
+        output_path (str): Destination file path (extension is derived from ``driver``).
+        array (np.ndarray): Pixel data, shape ``(rows, cols)`` or ``(bands, rows, cols)``.
+        bounds (gpd.GeoSeries): Total bounds and CRS define the raster extent.
+        driver (str): GDAL driver name: ``"GTiff"``, ``"PNG"`` or ``"JPEG"``.
+        nodata (float | None): Nodata value to store in the raster metadata.
+
+    Raises:
+        ValueError: If ``driver`` is unsupported or ``array`` has a bad shape.
     """
     driver_map = {"GTiff": (".tif", "GTiff"), "tif": (".tif", "GTiff"), ".tif": (".tif", "GTiff"),
                   "PNG": (".png", "PNG"), "png": (".png", "PNG"), ".png": (".png", "PNG"),
@@ -440,3 +451,78 @@ def save_raster(output_path: str, array: np.ndarray, bounds: gpd.GeoSeries, driv
         dtype=array.dtype, crs=bounds.crs, transform=transform, nodata=nodata,
     ) as dst:
         dst.write(array)
+
+
+def grid_transform(img_bounds: gpd.GeoSeries, resolution: tuple[float, float]) -> tuple["rio.Affine", tuple[int, int]]:
+    """Affine transform and ``(width, height)`` of the working grid used by :mod:`building_height.dtm`.
+
+    The grid spans ``img_bounds.total_bounds`` exactly, split into
+    :func:`resolution_to_shape` pixels -- the same convention
+    :func:`save_raster` uses when writing a DTM, so an array produced on this
+    grid is written back to exactly the same pixels.
+
+    Args:
+        img_bounds (gpd.GeoSeries): Working extent, in a projected CRS.
+        resolution (tuple[float, float]): ``(x, y)`` target pixel size in metres.
+
+    Returns:
+        tuple[rio.Affine, tuple[int, int]]: ``(transform, (width, height))``.
+    """
+    width, height = resolution_to_shape(img_bounds, resolution)
+    transform = rio.transform.from_bounds(*img_bounds.total_bounds, width, height)
+    return transform, (width, height)
+
+
+def read_on_grid(
+    file: str,
+    img_bounds: gpd.GeoSeries,
+    resolution: tuple[float, float],
+    resampling: "rio.enums.Resampling | None" = None,
+    nodata: float | None = None,
+) -> np.ndarray:
+    """Read band 1 of a raster warped onto the working grid, with nodata as ``NaN``.
+
+    Unlike reading a whole raster with a bare ``out_shape`` (which only
+    rescales it), this properly **reprojects and crops** it onto the grid
+    defined by ``img_bounds`` and ``resolution`` (see :func:`grid_transform`),
+    so it is correct whatever the source CRS (e.g. a drone DSM delivered in
+    EPSG:4326) and whatever area of interest was chosen.
+
+    Args:
+        file (str): Path (or GDAL dataset name) of the raster to read.
+        img_bounds (gpd.GeoSeries): Working extent, in a projected CRS.
+        resolution (tuple[float, float]): ``(x, y)`` target pixel size in metres.
+        resampling (rio.enums.Resampling | None): Resampling method. Defaults to
+            ``average`` when downsampling and ``bilinear`` otherwise.
+        nodata (float | None): Source nodata value; defaults to
+            :func:`resolve_nodata`.
+
+    Returns:
+        np.ndarray: ``float64`` array of shape ``(height, width)``, ``NaN`` where
+            the source has no data or does not cover the grid.
+    """
+    from rasterio.warp import reproject, transform_bounds
+
+    transform, (width, height) = grid_transform(img_bounds, resolution)
+    destination = np.full((height, width), np.nan, dtype=np.float64)
+    if nodata is None:
+        nodata = resolve_nodata(file)
+    with rio.open(file) as src:
+        if resampling is None:
+            left, bottom, right, top = transform_bounds(src.crs, img_bounds.crs, *src.bounds)
+            src_res = min((right - left) / src.width, (top - bottom) / src.height)
+            resampling = rio.enums.Resampling.average if src_res < 0.75 * min(resolution) else rio.enums.Resampling.bilinear
+        src_nodata = None if nodata is None or np.isnan(nodata) else nodata
+        reproject(
+            source=rio.band(src, 1),
+            destination=destination,
+            src_transform=src.transform,
+            src_crs=src.crs,
+            src_nodata=src_nodata,
+            dst_transform=transform,
+            dst_crs=img_bounds.crs,
+            dst_nodata=np.nan,
+            resampling=resampling,
+            num_threads=4,
+        )
+    return destination

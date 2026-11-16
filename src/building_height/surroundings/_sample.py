@@ -34,14 +34,14 @@ def window_to_metric_points(
     when the DSM itself is stored in a geographic CRS.
 
     Args:
-        pixels: Array as returned by :func:`building_height._raster.sample_raster`.
-        geometry: The geometry that was sampled, in ``working_crs``.
-        dsm_crs: CRS of the DSM raster that produced ``pixels``.
-        working_crs: Target projected CRS for the returned ``x, y``.
-        nodata: Nodata sentinel to exclude.
+        pixels (np.ndarray): Array as returned by :func:`building_height._raster.sample_raster`.
+        geometry (BaseGeometry): The geometry that was sampled, in ``working_crs``.
+        dsm_crs (Any): CRS of the DSM raster that produced ``pixels``.
+        working_crs (CRS): Target projected CRS for the returned ``x, y``.
+        nodata (float): Nodata sentinel to exclude.
 
     Returns:
-        ``(x, y, z)`` 1-D arrays in ``working_crs`` units (typically metres).
+        tuple[np.ndarray, np.ndarray, np.ndarray]: ``(x, y, z)`` 1-D arrays in ``working_crs`` units (typically metres).
     """
     geometry_in_dsm_crs = gpd.GeoSeries([geometry], crs=working_crs).to_crs(dsm_crs).iloc[0]
     x, y, z = window_to_points(pixels, geometry_in_dsm_crs.bounds, nodata)
@@ -55,13 +55,15 @@ def window_to_points(pixels: np.ndarray, bounds: tuple[float, float, float, floa
     """Convert a cropped ``(1, rows, cols)`` elevation window into valid ``(x, y, z)`` points.
 
     Args:
-        pixels: Array as returned by :func:`building_height._raster.sample_raster`
-            for one geometry, shape ``(bands, rows, cols)``.
-        bounds: ``(minx, miny, maxx, maxy)`` of the geometry the window was cropped to.
-        nodata: Nodata sentinel to exclude.
+        pixels (np.ndarray): Array as returned by
+            :func:`building_height._raster.sample_raster` for one geometry,
+            shape ``(bands, rows, cols)``.
+        bounds (tuple[float, float, float, float]): ``(minx, miny, maxx, maxy)``
+            of the geometry the window was cropped to.
+        nodata (float): Nodata sentinel to exclude.
 
     Returns:
-        ``(x, y, z)`` 1-D arrays of valid pixel-center coordinates and elevations.
+        tuple[np.ndarray, np.ndarray, np.ndarray]: ``(x, y, z)`` 1-D arrays of valid pixel-center coordinates and elevations.
     """
     elevation = pixels[0, :, :].astype(np.float64)
     rows, cols = elevation.shape

@@ -36,11 +36,11 @@ class LayerSpec:
     """One toggleable choropleth layer.
 
     Attributes:
-        column: Column in the GeoDataFrame this layer colors by.
-        name: Label shown in the layer control.
-        colormap: Colormap mapping ``column`` values to fill colors.
-        caption: Legend title for this layer.
-        show: Whether this layer starts visible (only one ``LayerSpec``
+        column (str): Column in the GeoDataFrame this layer colors by.
+        name (str): Label shown in the layer control.
+        colormap (LinearColormap): Colormap mapping ``column`` values to fill colors.
+        caption (str): Legend title for this layer.
+        show (bool): Whether this layer starts visible (only one ``LayerSpec``
             passed to :func:`layered_choropleth_map` should set this ``True``).
     """
 
@@ -52,9 +52,31 @@ class LayerSpec:
 
 
 def _add_choropleth_layer(fmap: folium.Map, gdf: gpd.GeoDataFrame, spec: LayerSpec, tooltip_fields: list[str], tooltip_aliases: list[str]) -> folium.FeatureGroup:
+    """Add one choropleth ``FeatureGroup`` for ``spec`` to ``fmap``.
+
+    Args:
+        fmap (folium.Map): Map to add the layer to.
+        gdf (gpd.GeoDataFrame): Features to render, in EPSG:4326.
+        spec (LayerSpec): Layer definition.
+        tooltip_fields (list[str]): Columns shown in the hover tooltip.
+        tooltip_aliases (list[str]): Labels for ``tooltip_fields``.
+
+    Returns:
+        folium.FeatureGroup: The added layer.
+    """
     layer = folium.FeatureGroup(name=spec.name, show=spec.show)
 
     def style_function(feature, column=spec.column, colormap=spec.colormap):
+        """Return the Leaflet style for one GeoJSON feature.
+
+        Args:
+            feature (dict): GeoJSON feature.
+            column (str): Property colored by.
+            colormap (LinearColormap): Value-to-color mapping.
+
+        Returns:
+            dict: Leaflet path style.
+        """
         value = feature["properties"][column]
         return {
             "fillColor": colormap(value) if value is not None else "#808080",
@@ -80,6 +102,13 @@ def _add_choropleth_layer(fmap: folium.Map, gdf: gpd.GeoDataFrame, spec: LayerSp
 
 
 def _bind_legend_visibility(fmap: folium.Map, div_id: str, layer: folium.FeatureGroup) -> None:
+    """Show/hide the legend ``div_id`` whenever ``layer`` is toggled.
+
+    Args:
+        fmap (folium.Map): Map holding the layer.
+        div_id (str): DOM id of the legend container.
+        layer (folium.FeatureGroup): Layer the legend follows.
+    """
     fmap.get_root().script.add_child(
         folium.Element(
             f"""
@@ -105,17 +134,17 @@ def layered_choropleth_map(
     """Render a GeoDataFrame as a folium map with mutually-exclusive, legended layers.
 
     Args:
-        gdf: GeoDataFrame to render, in any CRS (reprojected to EPSG:4326 internally).
-        layers: One :class:`LayerSpec` per toggleable layer.
-        tooltip_fields: Columns shown in each feature's hover tooltip.
-        tooltip_aliases: Human-readable labels for ``tooltip_fields``, same order.
-        group_name: Label for the exclusive layer-control group.
-        zoom_start: Initial map zoom level.
-        tiles: Folium/Leaflet basemap tile name.
+        gdf (gpd.GeoDataFrame): Frame to render, in any CRS (reprojected to EPSG:4326).
+        layers (list[LayerSpec]): One :class:`LayerSpec` per toggleable layer.
+        tooltip_fields (list[str]): Columns shown in each feature's hover tooltip.
+        tooltip_aliases (list[str]): Labels for ``tooltip_fields``, same order.
+        group_name (str): Label for the exclusive layer-control group.
+        zoom_start (int): Initial map zoom level.
+        tiles (str): Folium/Leaflet basemap tile name.
 
     Returns:
-        A ``folium.Map`` with one layer per spec (exactly one visible at a
-        time) and a matching legend that shows/hides with its layer.
+        folium.Map: One layer per spec (exactly one visible at a
+            time) and a matching legend that shows/hides with its layer.
     """
     wgs84 = gdf.to_crs(4326)
     center = wgs84.union_all().centroid

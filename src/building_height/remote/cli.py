@@ -24,6 +24,19 @@ logger = get_logger(__name__)
 
 
 def _require(config: CliConfig, field_name: str, subcommand: str):
+    """Return a config field, raising if it is unset.
+
+    Args:
+        config (CliConfig): Loaded configuration.
+        field_name (str): Name of the required field.
+        subcommand (str): Subcommand name, for the error message.
+
+    Returns:
+        Any: The field's value.
+
+    Raises:
+        ValueError: If the field is ``None``.
+    """
     value = getattr(config, field_name)
     if value is None:
         raise ValueError(f"'{field_name}' is required in the config file for '{subcommand}', but was not set.")
@@ -31,10 +44,14 @@ def _require(config: CliConfig, field_name: str, subcommand: str):
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:
-    """Fast sanity check before an expensive real run: the config
-    parses, the footprints file exists and loads, and (for calibrate)
-    the reference DSM file exists. Does not download anything or touch
-    the network."""
+    """Check the config parses and its input files exist, without network access.
+
+    Args:
+        args (argparse.Namespace): Parsed CLI arguments.
+
+    Returns:
+        int: Exit code, 0 on success, 1 on a missing file.
+    """
     config = load_config(args.config)
     logger.info("config loaded from %s", args.config)
 
@@ -62,6 +79,14 @@ def _cmd_validate(args: argparse.Namespace) -> int:
 
 
 def _cmd_calibrate(args: argparse.Namespace) -> int:
+    """Fit and save per-source error models against the reference cities.
+
+    Args:
+        args (argparse.Namespace): Parsed CLI arguments.
+
+    Returns:
+        int: Exit code, 0 on success.
+    """
     config = load_config(args.config)
     reference_entries = _require(config, "reference_cities", "calibrate")
     error_models_path = Path(_require(config, "error_models_path", "calibrate"))
@@ -100,6 +125,17 @@ def _cmd_calibrate(args: argparse.Namespace) -> int:
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
+    """Run the full pipeline using previously fitted error models.
+
+    Args:
+        args (argparse.Namespace): Parsed CLI arguments.
+
+    Returns:
+        int: Exit code, 0 on success.
+
+    Raises:
+        FileNotFoundError: If the error models file does not exist.
+    """
     config = load_config(args.config)
     output_dir = Path(_require(config, "output_directory", "run"))
     error_models_path = Path(_require(config, "error_models_path", "run"))
@@ -128,6 +164,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the CLI argument parser.
+
+    Returns:
+        argparse.ArgumentParser: Parser with ``validate``, ``calibrate`` and
+            ``run`` subcommands.
+    """
     parser = argparse.ArgumentParser(prog="building_height.remote.cli")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -152,12 +194,10 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entry point.
 
     Args:
-        argv: Optional argument list (defaults to sys.argv[1:]).
+        argv (list[str] | None): Argument list (defaults to ``sys.argv[1:]``).
 
     Returns:
-        Process exit code: 0 on success, 1 on any failure (the real
-        exception is always logged first, not just swallowed into an
-        exit code with no explanation).
+        int: Exit code, 0 on success, 1 on any failure (exception logged).
     """
     parser = build_parser()
     args = parser.parse_args(argv)

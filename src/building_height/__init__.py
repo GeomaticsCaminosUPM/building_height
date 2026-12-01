@@ -36,6 +36,8 @@ seismic-risk analysis:
 - :mod:`building_height.slenderness` -- height-to-footprint-size slenderness,
   using `footprint_attributes <https://github.com/GeomaticsCaminosUPM/footprint_attributes>`_
   for the horizontal size (:func:`building_height.slenderness.slenderness`).
+- :mod:`building_height.consolidate` -- final ``height`` / ``n_floors`` from ranked
+  source columns (:func:`building_height.consolidate.consolidate_heights`).
 - :mod:`building_height.defaults` -- every tunable parameter's default value,
   in one place.
 
@@ -47,6 +49,7 @@ metric (UTM) coordinate reference system, never a raw mathematical angle.
 See each module's docstring for the underlying methodology and formulas.
 """
 
-from . import defaults, dtm, global_dem, height, preprocessing, roof_gradient, roof_parts, slenderness, surroundings
+from . import consolidate, defaults, dtm, global_dem, height, preprocessing, roof_gradient, roof_parts, slenderness, surroundings
+from .consolidate import PRIORITY, complete_heights, consolidate_heights, normalize_height_columns
 
-__all__ = ["dtm", "global_dem", "height", "preprocessing", "roof_gradient", "roof_parts", "slenderness", "surroundings", "defaults"]
+__all__ = ["consolidate", "PRIORITY", "complete_heights", "consolidate_heights", "normalize_height_columns", "dtm", "global_dem", "height", "preprocessing", "roof_gradient", "roof_parts", "slenderness", "surroundings", "defaults"]

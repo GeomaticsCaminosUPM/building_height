@@ -8,7 +8,8 @@ version = "0.1.0"
 description = "Extraction of digital terrain models, building heights, roof-part segmentation, roof-inclination classification and slenderness from a digital surface model (DSM) and building footprint polygons."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "EUPL-1.2"
+license-files = ["LICENSE"]
 authors = [{ name = "Miguel Ureña Pliego" }]
 dependencies = [
     "numpy>=1.24",
@@ -21,6 +22,7 @@ dependencies = [
     "osmnx>=1.9",
     "requests>=2.31",
     "footprint_attributes @ git+https://github.com/GeomaticsCaminosUPM/footprint_attributes",
+    "footprint-downloaders @ git+https://github.com/GeomaticsCaminosUPM/footprint_downloaders",
 ]
 
 [project.optional-dependencies]
@@ -28,17 +30,22 @@ dev = ["pytest"]
 # Everything needed for building_height.visualization and running the
 # example notebooks/scripts -- not required for the core DSM/DTM/height pipeline.
 visualization = [
+    "fancymaps[widgets] @ git+https://github.com/GeomaticsCaminosUPM/fancymaps",
+    "jupyter>=1.0",
+    "nbconvert>=7",
     "folium>=0.16",
     "branca>=0.7",
     "ipykernel>=6.29",
     "matplotlib>=3.7",
 ]
-# Building the documentation site (docs/, mkdocs.yml) -- not required to use the package.
+# Mirrors [dependency-groups].docs below (kept as a real pip extra so
+# `pip install .[docs]` works for non-uv consumers). Keep both in sync.
 docs = [
-    "mkdocs>=1.6",
-    "mkdocs-jupyter>=0.26.3",
-    "mkdocs-material>=9.5",
-    "mkdocstrings[python]>=0.26",
+    "ipython>=8.18.0",
+    "myst-parser>=3.0.1",
+    "nbsphinx>=0.9.8",
+    "sphinx>=7.4.7",
+    "furo>=2024.8.6",
 ]
 # building_height.remote: sourcing a DSM or a direct per-building height
 # from public data (GHS-BUILT-H, GlobalBuildingAtlas, Copernicus GLO-30)
@@ -49,5 +56,20 @@ remote = ["pyyaml>=6.0"]
 [project.scripts]
 building-height-remote = "building_height.remote.cli:main"
 
+[dependency-groups]
+dev = ["pytest"]
+docs = [
+    "ipython>=8.18.0",
+    "myst-parser>=3.0.1",
+    "nbsphinx>=0.9.8",
+    "sphinx>=7.4.7",
+    "furo>=2024.8.6",
+]
+
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.uv.sources]
+# Local editable siblings for development; pip/Colab use the git URLs above.
+footprint-downloaders = { path = "../footprint_downloaders", editable = true }
+fancymaps = { path = "../fancymaps", editable = true }

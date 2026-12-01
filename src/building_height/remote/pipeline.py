@@ -47,7 +47,7 @@ from building_height.remote.calibration.error_model import (
 from building_height.remote.calibration.fusion import fuse_dataframe
 from building_height.remote.calibration.reference import run_reference_building_height
 from building_height.remote.config import PipelineConfig
-from building_height.remote.footprints import load_footprints
+from building_height.remote.footprints import get_footprints, load_footprints
 from building_height.remote.outputs import write_outputs, write_quality_report
 from building_height.remote.quality import assess_source_yield
 from building_height.remote.sources.copernicus_dsm import estimate_height_from_copernicus
@@ -390,35 +390,42 @@ def load_error_models(path: Path) -> dict[str, SourceErrorModel]:
 
 
 def run(
-    footprints_path: str | Path,
-    output_dir: Path,
-    cache_dir: Path,
-    error_models: dict[str, SourceErrorModel],
+    footprints_path: str | Path | gpd.GeoDataFrame | None = None,
+    output_dir: Path | None = None,
+    cache_dir: Path | None = None,
+    error_models: dict[str, SourceErrorModel] | None = None,
     config: PipelineConfig | None = None,
+    aoi=None,
 ) -> gpd.GeoDataFrame:
-    """Run the full pipeline for a city with previously calibrated error models.
+    """Run the full pipeline, downloading footprints for ``aoi`` if none are given.
 
     Writes ``buildings_height.gpkg``/``.csv`` and ``quality_report.md`` to
-    ``output_dir``.
+    ``output_dir`` when it is given.
 
     Args:
-        footprints_path (str | Path): Path to the footprint layer.
-        output_dir (Path): Output directory.
-        cache_dir (Path): Root cache directory for downloaded data.
-        error_models (dict[str, SourceErrorModel]): Calibrated per-source models.
-        config (PipelineConfig | None): Pipeline configuration (default if ``None``).
+        footprints_path: Footprint layer (path or GeoDataFrame). ``None``
+            downloads them for ``aoi`` with footprint_downloaders.
+        output_dir: Output directory (``None`` skips writing).
+        cache_dir: Root cache directory for downloaded data (default ``.cache``).
+        error_models: Calibrated per-source models (``None``: uncalibrated
+            fallback, wider uncertainty, no bias correction).
+        config: Pipeline configuration (default if ``None``).
+        aoi: Area of interest for the footprint download.
 
     Returns:
-        gpd.GeoDataFrame: Footprints with per-source and fused height columns.
+        gpd.GeoDataFrame: Footprints (user columns such as ``photo_height`` are kept) with
+            per-source and fused height columns.
     """
     config = config or PipelineConfig()
-    footprints = load_footprints(footprints_path)
+    cache_dir = Path(cache_dir or ".cache")
+    footprints = get_footprints(footprints_path, aoi, cache_dir / "footprints", keep_columns=True)
 
     sources = _collect_sources(footprints, cache_dir, config)
-    fused = fuse_dataframe(sources, SOURCE_COLUMNS, error_models)
+    fused = fuse_dataframe(sources, SOURCE_COLUMNS, error_models or {})
 
     result = footprints.merge(sources[["id"] + SOURCE_COLUMNS], on="id").merge(fused, on="id")
 
-    write_outputs(result, output_dir)
-    write_quality_report(result, error_models, output_dir)
+    if output_dir is not None:
+        write_outputs(result, Path(output_dir))
+        write_quality_report(result, error_models or {}, Path(output_dir))
     return result

@@ -33,3 +33,26 @@ examples/*/output/
 examples/remote_heights/*
 !examples/remote_heights/config.yaml
 !examples/remote_heights/README.md
+
+# Example caches/outputs (large)
+examples/cache/
+examples/**/cache/
+.cache/
+*.tif
+!examples/**/data/*.tif
+
+docs/_build/
+site/
+
+# Notebook run outputs and caches (reproducible)
+examples/output/
+examples/cache/
+
+# Local tools, caches and OS files
+.claude/
+.env
+.coverage
+htmlcov/
+
+# Temporary executed notebook copies
+examples/_*.ipynb

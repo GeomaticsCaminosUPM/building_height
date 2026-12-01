@@ -318,6 +318,23 @@ effects. The bounding box itself is computed by the external
 `footprint_attributes` cannot take `MultiPolygon` geometries, so footprints
 must be exploded to single `Polygon`s first (`gdf.explode(index_parts=False)`).
 
+## Consolidating heights and floors
+
+`consolidate.consolidate_heights` builds the final `height` and `n_floors` from
+ranked source columns (best first): `photo_height`, `cadaster_height`,
+`vantor_height`, `cadaster_n_floors`, `survey_height`, `survey_n_floors`,
+`overture_height`, `overture_n_floors`, `osm_height`, `osm_n_floors`,
+`gba_height`, `microsoft_height`. Per building, `height` is the best valid value
+(below 2 m is invalid). If a floor-count column outranks the best height column,
+the height is `n_floors * floor_height` and `height_source` names that column.
+`n_floors` is the first of `cadaster_n_floors`, `survey_n_floors`,
+`overture_n_floors`, `osm_n_floors`, else `round(height / floor_height)`.
+
+`floor_height` defaults to 2.9 m. With at least 50 buildings that have a real
+floor count (cadaster/survey) and a good height (photo/cadaster/vantor/survey)
+it becomes their median `height / n_floors`; GBA, Microsoft, Overture and OSM
+values are never used for this statistic.
+
 ## Validation
 
 `validation.compare_heights` scores height columns against a floor survey

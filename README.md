@@ -1,5 +1,7 @@
 # building_height
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/GeomaticsCaminosUPM/building_height/blob/main/examples/san_francisco_panama.ipynb) [![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-blue)](https://geomaticscaminosupm.github.io/building_height/)
+
 DSM-based building height, roof segmentation and roof-pitch analysis.
 
 **Author:** Miguel Ureña Pliego
@@ -35,7 +37,38 @@ computed in a projected (UTM) CRS. See the full documentation site (below)
 for a write-up of every method's algorithm, formulas and default parameters,
 plus the complete API reference.
 
+## Quick start (no local data needed)
+
+Footprints are downloaded automatically with
+[footprint_downloaders](https://github.com/GeomaticsCaminosUPM/footprint_downloaders)
+(Overture > OSM > Microsoft, gaps filled by the lower-ranked sources) when you
+only provide an AOI:
+
+```python
+from building_height.remote.pipeline import run
+
+gdf = run(aoi=(-79.5200, 8.9880, -79.4930, 9.0060), cache_dir="cache")  # AOI bbox, polygon or file
+gdf["height_estimate"]  # fused GBA / GHS-BUILT-H / Copernicus height, with CI columns
+```
+
+Pass `footprints_path=` (file or GeoDataFrame) to use your own footprints instead.
+Without calibrated `error_models` the fusion uses the uncalibrated fallback
+(wider uncertainty, no bias correction).
+
+Example: [examples/san_francisco_panama.ipynb](examples/san_francisco_panama.ipynb)
+([Open in Colab](https://colab.research.google.com/github/GeomaticsCaminosUPM/building_height/blob/main/examples/san_francisco_panama.ipynb))
+downloads footprints for San Francisco, Panama City, estimates heights, writes
+`examples/output/san_francisco_panama.gpkg` and shows a 3D map with
+[fancymaps](https://github.com/GeomaticsCaminosUPM/fancymaps).
+
 ## Install
+
+Install from GitHub (pip or uv):
+
+```bash
+pip install git+https://github.com/GeomaticsCaminosUPM/building_height
+uv add git+https://github.com/GeomaticsCaminosUPM/building_height
+```
 
 This project is set up to be used with [uv](https://docs.astral.sh/uv/):
 
@@ -43,7 +76,7 @@ This project is set up to be used with [uv](https://docs.astral.sh/uv/):
 uv sync                        # creates .venv and installs the package + dependencies
 uv sync --extra dev             # also installs pytest
 uv sync --extra visualization   # also installs folium/branca/ipykernel (for building_height.visualization + examples)
-uv sync --extra docs            # also installs mkdocs + the material theme, to build the docs site
+uv sync --group docs            # Sphinx + furo, to build the docs site
 ```
 
 Plain `pip` also works (`pip install -e .`) if you'd rather manage your own
@@ -103,14 +136,14 @@ package, so a city with a real DSM never depends on it.
 ## Docs
 
 The full documentation (methodology, example walkthrough, and an
-auto-generated API reference for every module) is a [MkDocs](https://www.mkdocs.org/)
-site (Material theme + [mkdocstrings](https://mkdocstrings.github.io/)),
-built from the Markdown sources under [`docs/`](docs/):
+auto-generated API reference for every module) is a [Sphinx](https://www.sphinx-doc.org/)
+site (furo theme), published at
+<https://geomaticscaminosupm.github.io/building_height/> and built from the
+sources under [`docs/`](docs/):
 
 ```bash
-uv sync --extra docs
-uv run mkdocs serve   # live-reloading local preview at http://127.0.0.1:8000
-uv run mkdocs build   # static site output to site/
+uv sync --group docs
+uv run sphinx-build -b html docs site   # static site output to site/
 ```
 
 ## Examples
@@ -139,3 +172,7 @@ uv run pytest tests/ -v
 The suite runs entirely on small synthetic DSM rasters/footprints generated
 in-memory (no network access, no dependency on `examples/`), one test
 file per package module.
+
+## License
+
+European Union Public Licence v1.2 (EUPL-1.2). See [LICENSE](LICENSE).

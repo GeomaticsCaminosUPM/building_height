@@ -54,6 +54,7 @@ See :doc:`api/index` for the full list of modules with their reference pages.
 
    installation
    concepts
+   naming
    api/index
    examples
    citation

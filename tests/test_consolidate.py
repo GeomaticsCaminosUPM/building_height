@@ -43,9 +43,9 @@ def test_best_source_wins_and_under_2m_invalid():
     )
     out = consolidate_heights(g)
     assert out["height"].tolist()[:2] == [8.0, 7.0]
-    assert out["height_source"].tolist()[:2] == ["gba_height", "gba_height"]
+    assert out["height_source"].tolist()[:2] == ["gba", "gba"]
     assert np.isnan(out["height"].iloc[2]) and pd.isna(out["height_source"].iloc[2])
-    assert out["height"].iloc[3] == 10.0 and out["height_source"].iloc[3] == "photo_height"
+    assert out["height"].iloc[3] == 10.0 and out["height_source"].iloc[3] == "photo"
     assert pd.isna(out["n_floors"].iloc[2])
 
 
@@ -53,15 +53,15 @@ def test_n_floors_source_converted():
     g = mk(cadaster_n_floors=[3.0, np.nan], gba_height=[np.nan, 6.0])
     out = consolidate_heights(g)
     assert out["height"].iloc[0] == pytest.approx(3 * 2.9)
-    assert out["height_source"].iloc[0] == "cadaster_n_floors"
+    assert out["height_source"].iloc[0] == "cadaster"
     assert out["n_floors"].tolist() == [3, 2]
-    assert out["n_floors_source"].tolist() == ["cadaster_n_floors", "height"]
+    assert out["n_floors_source"].tolist() == ["cadaster", "height"]
 
 
 def test_survey_before_gba_and_cadaster_floors_first():
     g = mk(survey_n_floors=[4.0], cadaster_n_floors=[2.0], gba_height=[30.0])
     out = consolidate_heights(g)
-    assert out["n_floors"].iloc[0] == 2 and out["height_source"].iloc[0] == "cadaster_n_floors"
+    assert out["n_floors"].iloc[0] == 2 and out["height_source"].iloc[0] == "cadaster"
 
 
 def test_min_one_floor():
@@ -92,15 +92,15 @@ def test_user_floor_height():
 def test_n_floors_beats_worse_height_per_building():
     g = mk(survey_n_floors=[5.0, np.nan], gba_height=[30.0, 6.0], osm_n_floors=[np.nan, 9.0])
     out = consolidate_heights(g)
-    assert out["height"].iloc[0] == pytest.approx(5 * 2.9) and out["height_source"].iloc[0] == "survey_n_floors"
-    assert out["height_source"].iloc[1] == "osm_n_floors" and out["height"].iloc[1] == pytest.approx(9 * 2.9)
+    assert out["height"].iloc[0] == pytest.approx(5 * 2.9) and out["height_source"].iloc[0] == "user_survey"
+    assert out["height_source"].iloc[1] == "osm" and out["height"].iloc[1] == pytest.approx(9 * 2.9)
 
 
 def test_overture_osm_n_floors_priority_for_n_floors():
     g = mk(overture_n_floors=[3.0, 4.0], osm_n_floors=[7.0, np.nan], photo_height=[20.0, 20.0])
     out = consolidate_heights(g)
-    assert out["n_floors"].tolist() == [3, 4] and out["n_floors_source"].tolist() == ["overture_n_floors"] * 2
-    assert (out["height_source"] == "photo_height").all()
+    assert out["n_floors"].tolist() == [3, 4] and out["n_floors_source"].tolist() == ["overture"] * 2
+    assert (out["height_source"] == "photo").all()
 
 
 def test_floor_height_stats_ignore_gba_microsoft_overture_osm():
@@ -144,3 +144,87 @@ def test_complete_heights_source_failure_warns(monkeypatch, tmp_path):
     with pytest.warns(UserWarning, match="failed"):
         out = complete_heights(mk(a=[1]), sources=("gba",), cache_dir=tmp_path)
     assert "gba_height" in out
+
+
+# -- user-defined priority lists -----------------------------------------------------------------
+def test_custom_lists_decide_what_is_a_count():
+    """Columns of n_floors_priority are floor counts; the others in height_priority are metres."""
+    g = mk(altura_catastro=[12.0, np.nan, np.nan], pisos_catastro=[np.nan, 4.0, np.nan], altura_dron=[np.nan, 9.0, 7.5])
+    out = consolidate_heights(
+        g, floor_height=3.0,
+        height_priority=["pisos_catastro", "altura_catastro", "altura_dron"],  # a count ranks first
+        n_floors_priority=["pisos_catastro"],
+    )
+    assert out["height"].tolist() == [12.0, 12.0, 7.5]          # 4 floors * 3 m beats 9 m
+    assert out["height_source"].tolist() == ["user_survey"] * 3
+    assert out["n_floors"].tolist() == [4, 4, 2]                # real count first, else height / floor height
+    assert out["n_floors_source"].tolist() == ["height", "user_survey", "height"]
+
+
+def test_a_column_in_both_lists_is_ranked_and_converted():
+    g = mk(survey_height=[np.nan, 6.0], mine_floors=[5.0, 5.0])
+    out = consolidate_heights(g, floor_height=3.0, height_priority=["mine_floors", "survey_height"],
+                              n_floors_priority=["mine_floors"])
+    assert out["height"].tolist() == [15.0, 15.0] and out["height_source"].tolist() == ["user_survey"] * 2
+
+
+def test_height_priority_alone_keeps_the_default_floor_lists():
+    g = mk(survey_n_floors=[3.0, np.nan], gba_height=[30.0, 8.0], cadaster_n_floors=[np.nan, np.nan])
+    out = consolidate_heights(g, floor_height=3.0, height_priority=["survey_n_floors", "gba_height"])
+    assert out["height"].tolist() == [9.0, 8.0] and out["n_floors"].tolist() == [3, 3]
+
+
+def test_n_floors_column_missing_from_a_custom_n_floors_list_is_metres_and_warns():
+    g = mk(foo_n_floors=[4.0], survey_height=[np.nan])
+    with pytest.warns(UserWarning, match="treated as heights in metres"):
+        out = consolidate_heights(g, floor_height=3.0, height_priority=["foo_n_floors", "survey_height"],
+                                  n_floors_priority=["survey_n_floors"])
+    assert out["height"].iloc[0] == 4.0  # 4 m, not 4 floors
+
+
+def test_unknown_user_columns_warn():
+    g = mk(photo_height=[5.0])
+    with pytest.warns(UserWarning, match="not found"):
+        consolidate_heights(g, height_priority=["photo_height", "typo_height"])
+
+
+def test_custom_columns_feed_the_floor_height_statistics():
+    n = 60
+    g = mk(mine_floors=np.full(n, 4.0), mine_height=np.full(n, 14.0), gba_height=np.full(n, 40.0))
+    out = consolidate_heights(g, height_priority=["mine_height", "mine_floors", "gba_height"],
+                              n_floors_priority=["mine_floors"], good_heights=["mine_height"],
+                              good_n_floors=["mine_floors"])
+    assert out.attrs["floor_height_source"] == "median" and out.attrs["floor_height"] == pytest.approx(3.5)
+    assert out.attrs["height_priority"][0] == "mine_height" and out.attrs["n_floors_priority"] == ["mine_floors"]
+
+
+def test_priority_alias_still_works_but_not_with_height_priority():
+    g = mk(photo_height=[5.0])
+    assert consolidate_heights(g, priority=["photo_height"])["height"].iloc[0] == 5.0
+    with pytest.raises(ValueError):
+        consolidate_heights(g, priority=["photo_height"], height_priority=["photo_height"])
+
+
+def test_height_column_and_n_floors_column_keep_the_column_names():
+    g = mk(cadaster_n_floors=[3.0, np.nan], gba_height=[np.nan, 6.0])
+    out = consolidate_heights(g)
+    assert out["height_column"].tolist() == ["cadaster_n_floors", "gba_height"]
+    assert out["n_floors_column"].tolist() == ["cadaster_n_floors", "height"]
+    assert out["height_source"].tolist() == ["cadaster", "gba"]
+    assert out["n_floors_source"].tolist() == ["cadaster", "height"]
+
+
+def test_source_names_default_unknown_prefix_and_override():
+    from building_height.consolidate import source_of
+
+    assert [source_of(c) for c in ("survey_height", "photo_height", "gba_height", "lidar_height", "pisos_catastro")] == [
+        "user_survey", "photo", "gba", "user_survey", "user_survey"]
+    assert source_of("lidar_height", {"lidar": "vantor"}) == "vantor"
+    assert source_of("lidar_height", {"lidar_height": "mylidar"}) == "mylidar"
+    g = mk(lidar_height=[12.0, np.nan], pisos_catastro=[np.nan, 4.0])
+    kw = dict(floor_height=3.0, height_priority=["lidar_height", "pisos_catastro"], n_floors_priority=["pisos_catastro"])
+    assert consolidate_heights(g, **kw)["height_source"].tolist() == ["user_survey", "user_survey"]
+    out = consolidate_heights(g, source_names={"lidar_height": "lidar", "pisos_catastro": "cadaster"}, **kw)
+    assert out["height_source"].tolist() == ["lidar", "cadaster"]
+    assert out["n_floors_source"].tolist() == ["height", "cadaster"]
+    assert out["height_column"].tolist() == ["lidar_height", "pisos_catastro"]

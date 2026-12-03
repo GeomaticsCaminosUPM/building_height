@@ -326,7 +326,7 @@ ranked source columns (best first): `photo_height`, `cadaster_height`,
 `overture_height`, `overture_n_floors`, `osm_height`, `osm_n_floors`,
 `gba_height`, `microsoft_height`. Per building, `height` is the best valid value
 (below 2 m is invalid). If a floor-count column outranks the best height column,
-the height is `n_floors * floor_height` and `height_source` names that column.
+the height is `n_floors * floor_height`; `height_source` is the source name (e.g. `cadaster`) and `height_column` the column.
 `n_floors` is the first of `cadaster_n_floors`, `survey_n_floors`,
 `overture_n_floors`, `osm_n_floors`, else `round(height / floor_height)`.
 
@@ -343,3 +343,7 @@ mismatched footprints, so the metrics are robust and scale-free: Spearman
 correlation, implied floor height (median `height / floors`), share within
 ±1 floor after dividing by that floor height, and median absolute
 difference to the reference.
+
+## Naming conventions
+
+Column names, prefixes (`survey_`, `cadaster_`, ...), priority lists and ids are described on the [Naming conventions](naming.rst) page.

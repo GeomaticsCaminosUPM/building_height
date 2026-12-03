@@ -12,8 +12,8 @@ projected CRS.
 
 ## Digital Terrain Model (DTM)
 
-Four independent methods. Methods 1–3 derive the ground from the DSM itself;
-method 4 takes it from a global DTM. All return a north-up array on the
+Four independent methods. Methods 1–3 derive the ground from the DSM itself.
+Method 4 takes it from a global DTM. All return a north-up array on the
 working grid (area of interest at `resolution`, UTM).
 
 | # | Function | Ground comes from |
@@ -48,11 +48,11 @@ Defaults (`defaults.DTM`): `RESOLUTION = (1, 1)` m, `MAX_GRADIENT = 2.0`,
 `NEIGHBOR_SEARCH_FACTOR = 6`, `MAX_DEPRESSION_DEPTH = 2.0` m,
 `SMOOTHING_SIGMA = 100` m.
 
-### Method 1 — `dtm.from_streets`
+### Method 1: `dtm.from_streets`
 
 1. Download the OSM street network (OSM API, not Overpass).
 2. Sample points every `SAMPLING_DISTANCE` pixels along the streets.
-3. Drop points inside a footprint; restrict each point's window
+3. Drop points inside a footprint. Restrict each point's window
    (`SEARCH_RADIUS`) to the street ribbon (`STREET_BUFFER`) minus footprints
    buffered by `BUILDING_BUFFER` (10 m), so nothing near a building is sampled.
 4. Ground = lowest significant histogram mode of the window.
@@ -61,7 +61,7 @@ Defaults (`defaults.DTM`): `RESOLUTION = (1, 1)` m, `MAX_GRADIENT = 2.0`,
 Defaults (`defaults.DTMStreets`): `SAMPLING_DISTANCE = 50` px,
 `SEARCH_RADIUS = 25` m, `STREET_BUFFER = 3` m, `MIN_VALID_FRACTION = 0.1`.
 
-### Method 2 — `dtm.from_statistics`
+### Method 2: `dtm.from_statistics`
 
 Ground at each pixel = `PERCENTILE` of the valid DSM pixels in a
 `WINDOW_SIZE` square centred on it, after excluding footprints
@@ -76,30 +76,30 @@ Defaults (`defaults.DTMStatistics`): `WINDOW_SIZE = 200` m,
 `PERCENTILE = 5`, `BUILDING_BUFFER = 2` m, `GRID_SPACING = 5` m,
 `BIN_WIDTH = 0.1` m, `DETREND_ITERATIONS = 1`, `SMOOTHING_SIGMA = 10` m.
 
-### Method 3 — `dtm.from_buildings`
+### Method 3: `dtm.from_buildings`
 
 Requires footprints.
 
 1. Ring = footprint buffered by `OUTER_BUFFER` minus footprint buffered by
    `INNER_BUFFER`, minus every other footprint.
-2. The building's ground = `PERCENTILE` of the DSM in its ring; written into
+2. The building's ground = `PERCENTILE` of the DSM in its ring. Written into
    every pixel of its footprint.
 3. Between buildings: TIN of footprint-boundary points carrying those values.
 
 Defaults (`defaults.DTMBuildings`): `OUTER_BUFFER = 20` m,
 `INNER_BUFFER = 2` m, `PERCENTILE = 5`, `BOUNDARY_POINT_SPACING = 5` m.
 
-### Method 4 — `dtm.from_global`
+### Method 4: `dtm.from_global`
 
 1. Download a crop of a global DEM (`global_dem.download`): FABDEM
    (default, bare earth), GEDTM30 (bare earth) or Copernicus GLO-30
-   (surface model). All ~30 m, EGM2008; no free global bare-earth DTM is
+   (surface model). All ~30 m, EGM2008. No free global bare-earth DTM is
    finer than 30 m.
 2. Resample onto the working grid (cubic).
 3. Vertical offset = mode of `DSM − global` away from footprints (drone
    DSMs are rarely in EGM2008). `DTM = global + offset`.
 
-Only the large-scale terrain is captured; expect 1–3 m local error.
+Only the large-scale terrain is captured. Expect 1–3 m local error.
 
 Defaults (`defaults.DTMGlobal`): `SOURCE = "fabdem"`,
 `VERTICAL_OFFSET = "auto"`, `OFFSET_BUILDING_BUFFER = 3` m.
@@ -120,7 +120,7 @@ building_height = roof_elevation - ground_elevation
 
 ### Roof elevation
 
-Robust to multi-level roofs, antennas, water tanks and edge pixels:
+Handles multi-level roofs, antennas, water tanks and edge pixels:
 
 1. Erode the footprint inward by `EDGE_BUFFER` (mixed roof/wall/ground
    pixels at the edge are dropped). Footprints too small to erode use the
@@ -145,11 +145,10 @@ the values are compact, else `None`.
 ### Ground elevation
 
 Median of DTM values in a ring around the footprint
-(`footprint.buffer(GROUND_BUFFER)` minus the footprint itself) — sampled
-from the ring rather than directly under the building because the DTM has
-no real measurement there (it was interpolated across the excluded
-footprint area by the DTM step). The ring's median approximates the
-elevation at the footprint's perimeter and is robust to sloped terrain.
+(`footprint.buffer(GROUND_BUFFER)` minus the footprint itself), sampled
+from the ring, not under the building, because the DTM has no real
+measurement there (the DTM step interpolated across the excluded footprints). The ring's median approximates the
+elevation at the footprint's perimeter and works on sloped terrain.
 
 ### Per-pixel statistics (`height.height_statistics`)
 
@@ -172,7 +171,7 @@ DSM), `ground_elevation` (median DTM under the footprint), `n_pixels`.
 
 ### Negative heights
 
-A building cannot physically have negative height —
+A building cannot physically have negative height,
 `roof_elevation < ground_elevation` always signals an unreliable upstream
 read for that building, not a real result. Two common causes:
 
@@ -182,12 +181,11 @@ read for that building, not a real result. Two common causes:
 - **DTM interpolation ambiguity**: sparse ground samples straddling a real
   sharp terrain feature (riverbank, bluff, escarpment) can yield an
   implausible interpolated "ground level" for a building sited between
-  them — purely from sample spacing, not sample error.
+  them: purely from sample spacing, not sample error.
 
-Rather than propagate a physically impossible value downstream,
 `building_height` sets any result below `min_height` (including negative
 values) to `NaN` and issues a `UserWarning` with the affected count.
-Passing `min_height=None` disables this and returns the raw values — used
+Passing `min_height=None` disables this and returns the raw values, used
 by the drone example's comparison map so negative results stay visible
 (highlighted in red) as a QA signal.
 
@@ -212,24 +210,24 @@ continuous, roughly constant gradient field, while a structural
 step/ridge/parapet produces a sharp, spatially localized gradient-magnitude
 spike.
 
-1. **Gradient field** — per-pixel gradient magnitude and compass bearing;
-   nodata gaps are filled from the nearest valid pixel first.
-2. **Segmentation** — classify pixels as gradient-continuous vs.
+1. **Gradient field**: per-pixel gradient magnitude and compass bearing.
+   Nodata gaps are filled from the nearest valid pixel first.
+2. **Segmentation**: classify pixels as gradient-continuous vs.
    discontinuous via a statistical MAD-based outlier test on the roof's
    own gradient-magnitude distribution: a pixel is a discontinuity if its
    gradient exceeds `median + GRADIENT_THRESHOLD_K * MAD`, floored at
    `MIN_GRADIENT_THRESHOLD` (protects near-flat roofs from
    over-segmentation by noise). Connected continuous regions become
-   candidate parts, grown to cover every pixel; parts smaller than
+   candidate parts, grown to cover every pixel. Parts smaller than
    `MIN_AREA_FRACTION` of the footprint's valid pixel count are merged
    into their nearest larger neighbour.
-3. **Vectorize** — vectorize each surviving label
+3. **Vectorize**: vectorize each surviving label
    (`rasterio.features.shapes`), regularize the polygon toward
    straight/right-angled edges, and summarize the part's median elevation,
    mean gradient magnitude, and magnitude-weighted circular mean gradient
    bearing (its downslope aspect).
 4. Streams building-by-building via a generator (`iter_windows`) rather
-   than materializing every building's raster window in memory at once —
+   than materializing every building's raster window in memory at once,
    keeps peak memory flat at city scale.
 
 Output columns: `building_id`, `geometry`, `height` (median part
@@ -242,16 +240,16 @@ Defaults (`defaults.RoofParts`): `EDGE_BUFFER = 1.0` m,
 
 ## Roof gradient and pitch classification (`roof_gradient`)
 
-- **`median_gradient`** — a simple whole-building steepness index: the
+- **`median_gradient`**: a simple whole-building steepness index: the
   median DSM gradient magnitude inside the (edge-eroded) footprint.
-  Deliberately simple; does not separate structural steps from genuine
+  Deliberately simple. Does not separate structural steps from genuine
   slope the way `roof_parts` does.
-- **`part_statistics`** — adds each part's planar `area` to the
+- **`part_statistics`**: adds each part's planar `area` to the
   `roof_parts` output table.
-- **`classify_roof_direction`** — classifies the whole roof's pitch
+- **`classify_roof_direction`**: classifies the whole roof's pitch
   pattern:
   1. Discards parts with gradient below `FLAT_GRADIENT_THRESHOLD` (no
-     reliable direction); of the sloped remainder, only parts with
+     reliable direction). Of the sloped remainder, only parts with
      gradient ≥ `MIN_DIRECTION_GRADIENT` are trusted directionally.
   2. Builds a footprint-area-weighted circular histogram of the surviving
      parts' downslope bearings (`HISTOGRAM_BINS` bins of 10° each,
@@ -261,13 +259,13 @@ Defaults (`defaults.RoofParts`): `EDGE_BUFFER = 1.0` m,
   3. Keeps only peaks whose supporting area is at least
      `MIN_PEAK_AREA_FRACTION` of the total sloped area.
   4. Classifies by surviving peak count/spacing:
-     - **flat** — no sloped area, or sloped-area fraction below
+     - **flat**: no sloped area, or sloped-area fraction below
        `MIN_PEAK_AREA_FRACTION`, or zero surviving peaks.
-     - **single_pitch** — exactly 1 peak.
-     - **gable** — exactly 2 peaks within `OPPOSITE_TOLERANCE_DEG` of 180°
-       apart; otherwise **complex**.
-     - **hip** — ≥ 4 peaks whose max angular gap between consecutive
-       sorted peaks is ≤ `MAX_GAP_DEG`; otherwise **complex**.
+     - **single_pitch**: exactly 1 peak.
+     - **gable**: exactly 2 peaks within `OPPOSITE_TOLERANCE_DEG` of 180°
+       apart. Otherwise **complex**.
+     - **hip**: ≥ 4 peaks whose max angular gap between consecutive
+       sorted peaks is ≤ `MAX_GAP_DEG`. Otherwise **complex**.
      - 3 peaks → always **complex**.
 
 Defaults (`defaults.RoofGradient`): `EDGE_BUFFER = 1.0` m,
@@ -277,22 +275,22 @@ Defaults (`defaults.RoofGradient`): `EDGE_BUFFER = 1.0` m,
 
 ## Surroundings gradient (`surroundings`)
 
-Both functions fit a single least-squares plane (with one robust
+Both functions fit a single least-squares plane (with one
 outlier-removal pass, dropping residuals beyond `OUTLIER_SIGMA` standard
 deviations) through nearby DSM elevation samples, and report
-`(gradient, direction)` — `direction` being the compass bearing of
+`(gradient, direction)`: `direction` being the compass bearing of
 steepest **ascent**. Both exclude the building's own footprint from
 sampling, since wall/roof pixels would bias the fit.
 
-- **`from_streets`** — finds OSM streets within `SEARCH_RADIUS` of the
+- **`from_streets`**: finds OSM streets within `SEARCH_RADIUS` of the
   footprint, samples the DSM in a `STREET_BUFFER`-wide strip around them
   (footprints excluded via `BUILDING_BUFFER`), and fits the plane: "what
   is the slope of the street(s) this building fronts onto." Rows with no
   nearby street are `NaN`.
-- **`from_local_terrain`** — samples the DSM in a ring directly around the
+- **`from_local_terrain`**: samples the DSM in a ring directly around the
   footprint (outward `RING_BUFFER`, with the footprint plus an inner
-  `EXCLUDE_BUFFER` margin removed, other footprints subtracted); needs no
-  external vector data — "what is the slope of the ground immediately
+  `EXCLUDE_BUFFER` margin removed, other footprints subtracted). Needs no
+  external vector data: "what is the slope of the ground immediately
   surrounding this building."
 
 Defaults (`defaults.Surroundings`, plus `defaults.Exclusion`):
@@ -307,12 +305,12 @@ slenderness = building_height / a
 ```
 
 where `a` is the horizontal characteristic length of the footprint, taken
-as the **longer side of its minimum-area rotated bounding box** — a
-standard proxy for dynamic/seismic sensitivity, since slender buildings
+as the **longer side of its minimum-area rotated bounding box**.
+It is a standard proxy for dynamic/seismic sensitivity, since slender buildings
 have longer fundamental periods and are more prone to overturning/P-delta
 effects. The bounding box itself is computed by the external
 `footprint_attributes.direction.bbox` package, which returns side lengths
-`L1` (longer) and `L2` (shorter); `a = max(L1, L2)`. Returns `NaN` where
+`L1` (longer) and `L2` (shorter). `a = max(L1, L2)`. Returns `NaN` where
 `a <= 0`.
 
 `footprint_attributes` cannot take `MultiPolygon` geometries, so footprints
@@ -320,26 +318,29 @@ must be exploded to single `Polygon`s first (`gdf.explode(index_parts=False)`).
 
 ## Consolidating heights and floors
 
-`consolidate.consolidate_heights` builds the final `height` and `n_floors` from
+`consolidate.consolidate_heights` builds the final `height` and `nFloors` from
 ranked source columns (best first): `photo_height`, `cadaster_height`,
-`vantor_height`, `cadaster_n_floors`, `survey_height`, `survey_n_floors`,
-`overture_height`, `overture_n_floors`, `osm_height`, `osm_n_floors`,
+`vantor_height`, `cadaster_nFloors`, `survey_height`, `survey_nFloors`,
+`overture_height`, `overture_nFloors`, `osm_height`, `osm_nFloors`,
 `gba_height`, `microsoft_height`. Per building, `height` is the best valid value
 (below 2 m is invalid). If a floor-count column outranks the best height column,
-the height is `n_floors * floor_height`; `height_source` is the source name (e.g. `cadaster`) and `height_column` the column.
-`n_floors` is the first of `cadaster_n_floors`, `survey_n_floors`,
-`overture_n_floors`, `osm_n_floors`, else `round(height / floor_height)`.
+the height is `nFloors * floor_height`. `heightSource` is the source name (e.g. `cadaster`) and `heightColumn` the column.
+`nFloors` is the first of `cadaster_nFloors`, `survey_nFloors`,
+`overture_nFloors`, `osm_nFloors`, else `round(height / floor_height)`.
 
 `floor_height` defaults to 2.9 m. With at least 50 buildings that have a real
-floor count (cadaster/survey) and a good height (photo/cadaster/vantor/survey)
-it becomes their median `height / n_floors`; GBA, Microsoft, Overture and OSM
-values are never used for this statistic.
+trusted floor count (cadaster, survey, Overture, OSM) and a trusted height
+(photo, cadaster, vantor, survey, Overture, OSM) it becomes their median
+`height / nFloors`. The modelled GBA and Microsoft heights are never used for
+this statistic. Columns with your own prefix (`lidar_height`) are ranked only
+if you list them in `height_priority`. Otherwise they are added last, with a
+warning, as `user_survey`.
 
 ## Validation
 
 `validation.compare_heights` scores height columns against a floor survey
 and/or a reference height (e.g. GBA). Surveys contain miscounted floors and
-mismatched footprints, so the metrics are robust and scale-free: Spearman
+mismatched footprints, so the metrics do not depend on scale: Spearman
 correlation, implied floor height (median `height / floors`), share within
 ±1 floor after dividing by that floor height, and median absolute
 difference to the reference.

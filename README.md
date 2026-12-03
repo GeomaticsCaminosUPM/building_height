@@ -9,7 +9,7 @@ DSM-based building height, roof segmentation and roof-pitch analysis.
 ## Overview
 
 Given a Digital Surface Model (DSM) and building footprint polygons,
-`building_height` derives a Digital Terrain Model (DTM), robust per-building
+`building_height` derives a Digital Terrain Model (DTM), per-building
 heights, structural roof segmentation, roof-pitch classification, ground
 slope around each building, and building slenderness:
 
@@ -61,62 +61,46 @@ downloads footprints for San Francisco, Panama City, estimates heights, writes
 `heights.gpkg` to the notebook's `OUTPUT` folder (default `output/`) and shows a 3D map with
 [fancymaps](https://github.com/GeomaticsCaminosUPM/fancymaps).
 
-## Naming conventions
+## Naming and priorities
 
-Full page: [Naming conventions](https://geomaticscaminosupm.github.io/building_height/naming.html).
+Full page: [Naming and priorities](https://geomaticscaminosupm.github.io/building_height/naming.html). The
+project-wide convention (camelCase words, `rs_` for remote sensing, source prefixes) is described in the
+[exposure_database](https://geomaticscaminosupm.github.io/exposure_database/naming.html) documentation.
 
-Source columns are named `<source>_<quantity>`:
-
-| Prefix | Where the value comes from |
-|---|---|
-| `survey_` | your own **field survey** |
-| `cadaster_` | the **cadaster** / land registry |
-| `photo_` | photogrammetry: drone or aerial photos, point clouds, lidar (old name `drone_`) |
-| `vantor_` | Vantor (you provide the footprints or heights) |
-| `overture_`, `osm_`, `gba_`, `microsoft_` | open datasets that are downloaded |
-
-| Suffix | Meaning |
-|---|---|
-| `_height` | height in metres (values below 2 m are invalid) |
-| `_n_floors` | count of floors (values below 1 are invalid) |
-| `_year`, `_first_construction_year`, `_last_modification_year` | years |
-
-Examples: `survey_height`, `survey_n_floors`, `cadaster_n_floors`, `cadaster_year`, `photo_height`. Old names
-are renamed with a warning (`drone_height` to `photo_height`, `catastro_*` and `cadastre_*` to `cadaster_*`);
-ambiguous ones such as `height` or `num_floors` are never guessed: map them, for example
+**Columns it reads.** `<source>_height` is metres (below 2 m is invalid) and `<source>_nFloors` is a count of
+floors (below 1 is invalid). `<source>` is `survey`, `cadaster`, `photo` (photogrammetry, drone, lidar), `vantor`,
+`overture`, `osm`, `gba` or `microsoft`. Old names are renamed with a warning (`drone_height`, `cadastre_*`,
+`<prefix>_n_floors`). Ambiguous ones such as `height` are never guessed:
 `column_map={"height": "survey_height"}`.
 
 **Two priority lists, best source first, both configurable.** The defaults are
 
 ```
-height_priority   = photo_height, cadaster_height, vantor_height, cadaster_n_floors, survey_height, survey_n_floors,
-                    overture_height, overture_n_floors, osm_height, osm_n_floors, gba_height, microsoft_height
-n_floors_priority = cadaster_n_floors, survey_n_floors, overture_n_floors, osm_n_floors
+height_priority   = photo_height, cadaster_height, vantor_height, cadaster_nFloors, survey_height, survey_nFloors,
+                    overture_height, overture_nFloors, osm_height, osm_nFloors, gba_height, microsoft_height
+n_floors_priority = cadaster_nFloors, survey_nFloors, overture_nFloors, osm_nFloors
 ```
 
-- A column listed in `n_floors_priority` **is a count of floors**. A column listed only in `height_priority` **is a
-  height in metres**.
-- `height` is the first valid column of `height_priority`; a floor count that ranks there is multiplied by the
-  floor height. `height_source` is the source name (`photo`, `cadaster`, `vantor`, `user_survey`, `overture`, `osm`, `gba`, `microsoft`;
-  an unknown column prefix is `user_survey`, or pass `source_names={"lidar": "vantor"}`) and `height_column` the column used.
-- `n_floors` is the first valid count of `n_floors_priority`; if there is none it is `round(height / floor height)`
-  and `n_floors_source` / `n_floors_column` are `height`.
-- The floor height is 2.9 m, or the median `height / n_floors` of the buildings that have a reliable count and a
-  reliable height (at least 50 of them; never GBA, Microsoft, Overture or OSM). The reliable columns are
-  `good_n_floors` (default `cadaster_n_floors`, `survey_n_floors`) and `good_heights` (default `photo_height`,
-  `cadaster_height`, `vantor_height`, `survey_height`).
-
-Use your own columns or order by passing the lists:
+- A column in `n_floors_priority` **is a count of floors**. A column only in `height_priority` **is a height in
+  metres**. A count that ranks in `height_priority` is multiplied by the floor height.
+- `height` is the first valid column of `height_priority`. `heightSource` is the source name (`photo`, `cadaster`,
+  `vantor`, `user_survey`, `overture`, `osm`, `gba`, `microsoft`) and `heightColumn` the column used.
+- `nFloors` is the first valid count of `n_floors_priority`, else `round(height / floor height)`
+  (`nFloorsSource` / `nFloorsColumn` are then `height`).
+- **How is a column with your own prefix ranked (`lidar_height`)?** Only by the lists. A `*_height` / `*_nFloors`
+  column that is in neither list is added after the listed ones, with one warning, and its source name is
+  `user_survey` (or `source_names={"lidar": "lidar"}`). List it to choose its rank:
+  `height_priority=["lidar_height", *PRIORITY]`.
+- The floor height is 2.9 m, or the median `height / nFloors` of at least 50 buildings with a trusted count
+  (`good_n_floors`: cadaster, survey, Overture, OSM) and a trusted height (`good_heights`: photo, cadaster, vantor,
+  survey, Overture, OSM, never the modelled GBA / Microsoft heights). Count and height may come from different
+  sources of the same building.
 
 ```python
 consolidate_heights(gdf, height_priority=["lidar_height", "pisos_catastro", "survey_height"],
                     n_floors_priority=["pisos_catastro"],
                     good_heights=["lidar_height", "survey_height"], good_n_floors=["pisos_catastro"])
 ```
-
-**Ids.** A footprint layer you provide can have an `id` column (or name it with `id_column="refcat"`). Your ids
-are kept as strings; blanks become `user/<row>` and repeated ids get a `_2`, `_3` suffix. Downloaded footprints
-get `<source>/<number>`.
 
 ## Install
 
@@ -159,7 +143,7 @@ OSM API directly (`building_height._osm`), not the Overpass API.
 | `building_height.surroundings` | Ground slope and bearing around a building (`from_streets`, `from_local_terrain`). |
 | `building_height.slenderness` | Height / horizontal-size ratio. |
 | `building_height.defaults` | Every tunable parameter's default value, in one place. |
-| `building_height.visualization` | Interactive folium maps (e.g. `height_comparison_map`); requires the `visualization` extra and is not imported by the core package. |
+| `building_height.visualization` | Interactive folium maps (e.g. `height_comparison_map`), requires the `visualization` extra and is not imported by the core package. |
 | `building_height.remote` | Estimates building height for a city with no local DSM, from public global datasets instead. Optional extra, see Remote heights below. |
 
 ## Remote heights

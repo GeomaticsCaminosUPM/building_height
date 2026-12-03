@@ -36,7 +36,7 @@ seismic-risk analysis:
 - :mod:`building_height.slenderness` -- height-to-footprint-size slenderness,
   using `footprint_attributes <https://github.com/GeomaticsCaminosUPM/footprint_attributes>`_
   for the horizontal size (:func:`building_height.slenderness.slenderness`).
-- :mod:`building_height.consolidate` -- final ``height`` / ``n_floors`` from ranked
+- :mod:`building_height.consolidate` -- final ``height`` / ``nFloors`` from ranked
   source columns (:func:`building_height.consolidate.consolidate_heights`).
 - :mod:`building_height.defaults` -- every tunable parameter's default value,
   in one place.

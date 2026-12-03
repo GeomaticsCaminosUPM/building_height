@@ -1,6 +1,6 @@
 """Consolidate building heights and floor counts from several ranked sources.
 
-**Column naming.** A source column is ``<source>_<quantity>``: ``height`` is metres, ``n_floors`` is a
+**Column naming.** A source column is ``<source>_<quantity>``: ``height`` is metres, ``nFloors`` is a
 count of floors. ``<source>`` says where the value comes from: ``survey_`` (field survey), ``cadaster_``
 (cadaster), ``photo_`` (photogrammetry: drone or aerial photos, point clouds, lidar), ``vantor_``
 (Vantor), ``overture_``, ``osm_``, ``gba_`` and ``microsoft_`` (open datasets).
@@ -8,17 +8,18 @@ count of floors. ``<source>`` says where the value comes from: ``survey_`` (fiel
 **Two priority lists**, best source first, both user-configurable:
 
 - :data:`PRIORITY` (``height_priority``): which columns decide ``height``. The first valid value wins.
-- :data:`N_FLOORS_PRIORITY` (``n_floors_priority``): which columns decide ``n_floors``.
+- :data:`N_FLOORS_PRIORITY` (``n_floors_priority``): which columns decide ``nFloors``.
 
 A column listed in ``n_floors_priority`` is a **floor count**. If it also appears in ``height_priority`` it
-takes part in the height ranking at that position, converted with ``n_floors * floor_height`` (that is how
-``cadaster_n_floors`` ranks between ``vantor_height`` and ``survey_height``). A column listed only in
-``height_priority`` is a **height in metres**; it feeds ``n_floors`` only as the last resort
+takes part in the height ranking at that position, converted with ``nFloors * floor_height`` (that is how
+``cadaster_nFloors`` ranks between ``vantor_height`` and ``survey_height``). A column listed only in
+``height_priority`` is a **height in metres**; it feeds ``nFloors`` only as the last resort
 ``height / floor_height``.
 """
 
 from __future__ import annotations
 
+import re
 import warnings
 from pathlib import Path
 
@@ -30,43 +31,44 @@ PRIORITY: list[str] = [
     "photo_height",
     "cadaster_height",
     "vantor_height",
-    "cadaster_n_floors",
+    "cadaster_nFloors",
     "survey_height",
-    "survey_n_floors",
+    "survey_nFloors",
     "overture_height",
-    "overture_n_floors",
+    "overture_nFloors",
     "osm_height",
-    "osm_n_floors",
+    "osm_nFloors",
     "gba_height",
     "microsoft_height",
 ]
 """Default ``height_priority``, best first. Entries that are also in :data:`N_FLOORS_PRIORITY` are floor counts."""
 
-N_FLOORS_PRIORITY: list[str] = ["cadaster_n_floors", "survey_n_floors", "overture_n_floors", "osm_n_floors"]
+N_FLOORS_PRIORITY: list[str] = ["cadaster_nFloors", "survey_nFloors", "overture_nFloors", "osm_nFloors"]
 """Default ``n_floors_priority``, best first: every entry is a count of floors."""
 
 LEGACY_NAMES: dict[str, str] = {
     "drone_height": "photo_height",
     "dsm_height": "photo_height",
-    "cadaster_height": "cadaster_height",
-    "cadaster_n_floors": "cadaster_n_floors",
     "cadastre_height": "cadaster_height",
-    "cadastre_n_floors": "cadaster_n_floors",
     "catastro_height": "cadaster_height",
-    "catastro_n_floors": "cadaster_n_floors",
-    "overture_num_floors": "overture_n_floors",
-    "osm_levels": "osm_n_floors",
+    "overture_num_floors": "overture_nFloors",
+    "osm_levels": "osm_nFloors",
+    "cadastre_n_floors": "cadaster_nFloors",
+    "catastro_n_floors": "cadaster_nFloors",
 }
-"""Old column names mapped to their normalized names."""
+"""Old column names mapped to their normalized names. Any ``<prefix>_n_floors`` is also renamed to ``<prefix>_nFloors``."""
 
 DEFAULT_FLOOR_HEIGHT = 2.9
 MIN_FLOORS_FOR_MEDIAN = 50
 FLOOR_COLUMNS = tuple(N_FLOORS_PRIORITY)
 """Backward-compatible alias of :data:`N_FLOORS_PRIORITY`."""
-REAL_FLOOR_COLUMNS = ("cadaster_n_floors", "survey_n_floors")
-"""Default reliable floor counts, the only ones used for the floor-height statistics."""
-GOOD_HEIGHT_COLUMNS = ("photo_height", "cadaster_height", "vantor_height", "survey_height")
-"""Default reliable heights, the only ones used for the floor-height statistics (never GBA/Microsoft/Overture/OSM)."""
+REAL_FLOOR_COLUMNS = ("cadaster_nFloors", "survey_nFloors", "overture_nFloors", "osm_nFloors")
+"""Default trusted floor counts for the floor-height statistics (cadaster, survey, Overture and OSM)."""
+GOOD_HEIGHT_COLUMNS = (
+    "photo_height", "cadaster_height", "vantor_height", "survey_height", "overture_height", "osm_height",
+)
+"""Default reliable heights for the floor-height statistics: measured or mapped heights, never the modelled
+GBA / Microsoft heights."""
 
 
 SOURCE_NAMES: dict[str, str] = {
@@ -79,7 +81,7 @@ SOURCE_NAMES: dict[str, str] = {
     "gba": "gba",
     "microsoft": "microsoft",
 }
-"""Column prefix -> source name written to ``height_source`` / ``n_floors_source``. Any other prefix is ``user_survey``."""
+"""Column prefix -> source name written to ``heightSource`` / ``nFloorsSource``. Any other prefix is ``user_survey``."""
 
 
 def source_of(column: str, source_names: dict[str, str] | None = None) -> str:
@@ -102,30 +104,58 @@ def resolve_priorities(
 
     Args:
         height_priority: Columns that decide ``height``, best first (default :data:`PRIORITY`).
-        n_floors_priority: Columns that decide ``n_floors``, best first; each is a count of floors
+        n_floors_priority: Columns that decide ``nFloors``, best first; each is a count of floors
             (default :data:`N_FLOORS_PRIORITY`).
 
     Returns:
         ``(height_priority, n_floors_priority, counts)`` where ``counts`` is the set of floor-count
         columns: exactly the ``n_floors_priority`` entries. With the default ``n_floors_priority``, a
-        ``*_n_floors`` column found in a custom ``height_priority`` is also taken as a count (and appended
+        ``*_nFloors`` column found in a custom ``height_priority`` is also taken as a count (and appended
         to ``n_floors_priority``). With a custom ``n_floors_priority`` the lists are authoritative: a
-        ``*_n_floors`` column missing from it is treated as metres and a warning says so.
+        ``*_nFloors`` column missing from it is treated as metres and a warning says so.
     """
     hp = list(PRIORITY if height_priority is None else height_priority)
     if n_floors_priority is None:
         nfp = list(N_FLOORS_PRIORITY)
-        nfp += [c for c in hp if c.endswith("_n_floors") and c not in nfp]
+        nfp += [c for c in hp if c.endswith("_nFloors") and c not in nfp]
     else:
         nfp = list(n_floors_priority)
-        odd = [c for c in hp if c.endswith("_n_floors") and c not in nfp]
+        odd = [c for c in hp if c.endswith("_nFloors") and c not in nfp]
         if odd:
             warnings.warn(
-                f"{odd} end with '_n_floors' but are not in n_floors_priority: they are treated as heights in "
+                f"{odd} end with '_nFloors' but are not in n_floors_priority: they are treated as heights in "
                 "metres. Add them to n_floors_priority if they are floor counts.",
                 UserWarning,
                 stacklevel=3,
             )
+    return hp, nfp, set(nfp)
+
+
+_SOURCE_COLUMN = re.compile(r"^[A-Za-z0-9]+_(height|nFloors)$")
+
+
+def append_unlisted(
+    columns: list[str], hp: list[str], nfp: list[str], counts: set[str]
+) -> tuple[list[str], list[str], set[str]]:
+    """Append ``*_height`` / ``*_nFloors`` columns found in the data but in neither list (one warning).
+
+    The priority comes only from the lists; an unlisted column is never ranked by its prefix. It goes last
+    (a ``_nFloors`` column is a count: it joins ``n_floors_priority`` and is converted in ``height_priority``).
+    """
+    known = set(hp) | set(nfp)
+    extra = [c for c in columns if _SOURCE_COLUMN.match(c) and c not in known]
+    if extra:
+        warnings.warn(
+            f"{extra} found but not in height_priority / n_floors_priority: listed last; "
+            "add them to the lists to choose their rank.",
+            UserWarning,
+            stacklevel=3,
+        )
+    hp, nfp = list(hp), list(nfp)
+    for c in extra:
+        hp.append(c)
+        if c.endswith("_nFloors"):
+            nfp.append(c)
     return hp, nfp, set(nfp)
 
 
@@ -148,6 +178,15 @@ def normalize_height_columns(gdf: gpd.GeoDataFrame, columns: list[str] | None = 
     for old, new in LEGACY_NAMES.items():
         if old not in out.columns or old == new:
             continue
+        old_vals = pd.to_numeric(out[old], errors="coerce")
+        if new in out.columns:
+            out[new] = pd.to_numeric(out[new], errors="coerce").fillna(old_vals)
+            out = out.drop(columns=[old])
+        else:
+            out = out.rename(columns={old: new})
+        renamed[old] = new
+    for old in [c for c in out.columns if isinstance(c, str) and c.endswith("_n_floors")]:
+        new = old[: -len("_n_floors")] + "_nFloors"
         old_vals = pd.to_numeric(out[old], errors="coerce")
         if new in out.columns:
             out[new] = pd.to_numeric(out[new], errors="coerce").fillna(old_vals)
@@ -243,7 +282,8 @@ def complete_heights(
         raise ValueError("pass height_priority or priority, not both")
     priority, _, counts = resolve_priorities(height_priority or priority, n_floors_priority)
     cache_dir = Path(cache_dir)
-    out = normalize_height_columns(gdf, columns=priority)
+    out = normalize_height_columns(gdf, columns=[*priority, *[c for c in gdf.columns if _SOURCE_COLUMN.match(str(c))]])
+    priority, _, counts = append_unlisted(list(out.columns), priority, [c for c in counts], counts)
     if out.crs is None:
         out = out.set_crs("EPSG:4326")
     better = [c for c in priority if c in out.columns and c not in ("gba_height", "microsoft_height")]
@@ -280,21 +320,25 @@ def consolidate_heights(
     priority: list[str] | None = None,
     source_names: dict[str, str] | None = None,
 ) -> gpd.GeoDataFrame:
-    """Build the final ``height`` and ``n_floors`` columns from ranked sources.
+    """Build the final ``height`` and ``nFloors`` columns from ranked sources.
 
     ``height`` is taken per building from the best-ranked column of ``height_priority`` with a valid
     value (below ``min_height`` is invalid). A column that is also in ``n_floors_priority`` is a floor
-    count and is converted: ``height = n_floors * floor_height``. ``height_source`` is the NAME OF THE SOURCE
+    count and is converted: ``height = nFloors * floor_height``. ``heightSource`` is the NAME OF THE SOURCE
     of the winning column (``photo``, ``cadaster``, ``vantor``, ``user_survey``, ``overture``, ``osm``, ``gba``,
-    ``microsoft``; see :func:`source_of`) and ``height_column`` is that column. ``n_floors`` is the first valid
-    count of ``n_floors_priority`` (``n_floors_source`` = its source name, ``n_floors_column`` = the column),
-    else ``round(height / floor_height)`` (at least 1) with ``n_floors_source = n_floors_column = "height"``.
+    ``microsoft``; see :func:`source_of`) and ``heightColumn`` is that column. ``nFloors`` is the first valid
+    count of ``n_floors_priority`` (``nFloorsSource`` = its source name, ``nFloorsColumn`` = the column),
+    else ``round(height / floor_height)`` (at least 1) with ``nFloorsSource = nFloorsColumn = "height"``.
 
-    Floor height: ``floor_height`` if given; else the median ``height / n_floors`` over buildings with
-    a reliable floor count (``good_n_floors``) AND a reliable height (``good_heights``) when there are at
-    least 50 of them; else 2.9 m. The defaults are the surveyed and official columns (cadaster/survey
-    counts; photo/cadaster/vantor/survey heights), never GBA, Microsoft, Overture or OSM. Pass your own
-    lists when you use other column names.
+    **Priority rule.** The order comes ONLY from the two lists. A ``<prefix>_height`` / ``<prefix>_nFloors``
+    column that is in the data but in neither list (for example your own ``lidar_height``) is not ranked by
+    its prefix: it is appended after the listed columns, one warning names it, and its source name is
+    ``user_survey`` (or what ``source_names`` says). Put it in the list to choose its rank.
+
+    **Floor height.** ``floor_height`` if given; else the median of ``height / nFloors`` over the buildings
+    that have a trusted count (``good_n_floors``: cadaster, survey, Overture, OSM) AND a trusted height
+    (``good_heights``: photo, cadaster, vantor, survey, Overture, OSM; never the modelled GBA / Microsoft
+    heights) when there are at least 50 such buildings; else 2.9 m. Pass your own lists for other columns.
 
     Args:
         gdf: Footprints with any of the priority columns.
@@ -309,8 +353,8 @@ def consolidate_heights(
             columns (default: any unknown prefix is ``user_survey``).
 
     Returns:
-        GeoDataFrame copy with ``height``, ``height_source``, ``height_column``, ``n_floors`` (nullable
-        Int64), ``n_floors_source``, ``n_floors_column``; ``attrs["floor_height"]``, ``attrs["floor_height_source"]`` ("user",
+        GeoDataFrame copy with ``height``, ``heightSource``, ``heightColumn``, ``nFloors`` (nullable
+        Int64), ``nFloorsSource``, ``nFloorsColumn``; ``attrs["floor_height"]``, ``attrs["floor_height_source"]`` ("user",
         "median" or "default"), ``attrs["floor_height_n"]`` (buildings used for the median) and
         ``attrs["height_priority"]`` / ``attrs["n_floors_priority"]`` (the lists used).
     """
@@ -318,7 +362,8 @@ def consolidate_heights(
         raise ValueError("pass height_priority or priority, not both")
     custom = height_priority is not None or priority is not None or n_floors_priority is not None
     hp, nfp, counts = resolve_priorities(height_priority or priority, n_floors_priority)
-    out = normalize_height_columns(gdf, columns=[*hp, *nfp])
+    out = normalize_height_columns(gdf, columns=[*hp, *nfp, *[c for c in gdf.columns if _SOURCE_COLUMN.match(str(c))]])
+    hp, nfp, counts = append_unlisted(list(out.columns), hp, nfp, counts)
     if custom:  # only the lists the user wrote: the defaults list many columns that are normally absent
         given = [*(hp if (height_priority or priority) is not None else []), *(nfp if n_floors_priority is not None else [])]
         missing = [c for c in dict.fromkeys(given) if c not in out.columns]
@@ -357,8 +402,8 @@ def consolidate_heights(
 
     height, hsrc = best(cols, convert=fh)
     out["height"] = height
-    out["height_column"] = hsrc
-    out["height_source"] = hsrc.map(lambda c: source_of(c, source_names) if isinstance(c, str) else None)
+    out["heightColumn"] = hsrc
+    out["heightSource"] = hsrc.map(lambda c: source_of(c, source_names) if isinstance(c, str) else None)
     nf_src = pd.Series(None, index=out.index, dtype="object")
     nf = pd.Series(np.nan, index=out.index, dtype="float64")
     for c in (c for c in nfp if c in out.columns):
@@ -368,9 +413,9 @@ def consolidate_heights(
     derived = nf.isna() & height.notna()
     nf[derived] = np.maximum(1, (height[derived] / fh).round())
     nf_src[derived] = "height"
-    out["n_floors"] = nf.astype("Int64")
-    out["n_floors_column"] = nf_src
-    out["n_floors_source"] = nf_src.map(
+    out["nFloors"] = nf.astype("Int64")
+    out["nFloorsColumn"] = nf_src
+    out["nFloorsSource"] = nf_src.map(
         lambda c: c if c == "height" else source_of(c, source_names) if isinstance(c, str) else None
     )
     out.attrs["floor_height"] = fh

@@ -54,7 +54,7 @@ Agreement of each height with the survey (802 buildings) and with GBA:
      - ---
 
 - The four drone methods are equivalent within the survey's noise.
-  ``statistics`` never gives an implausible height (< 1.5 m); ``buildings``
+  ``statistics`` never gives an implausible height (< 1.5 m). ``buildings``
   does for 17 buildings.
 - GBA heights are ~3 m lower and agree poorly with the survey here.
 

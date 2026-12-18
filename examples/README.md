@@ -4,7 +4,7 @@ One folder per example, each with its own data and a README.
 
 | Example | Content |
 |---|---|
-| [`drone_santo_domingo/`](drone_santo_domingo/) | Drone DSM → four DTMs → building heights, compared with GBA and a survey of floors |
+| [`san_francisco_panama.ipynb`](san_francisco_panama.ipynb) | Remote heights of the Panama City example area |
 | [`remote_heights/`](remote_heights/) | Config for the `building-height-remote` CLI |
 
 Layout of an example folder:

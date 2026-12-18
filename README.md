@@ -47,7 +47,7 @@ only provide an AOI:
 ```python
 from building_height.remote.pipeline import run
 
-gdf = run(aoi=(-79.5200, 8.9880, -79.4930, 9.0060), cache_dir="cache")  # AOI bbox, polygon or file
+gdf = run(aoi=(-79.5279, 8.9628, -79.4918, 9.0035), cache_dir="cache")  # AOI bbox, polygon or file
 gdf["height_estimate"]  # fused GBA / GHS-BUILT-H / Copernicus height, with CI columns
 ```
 
@@ -194,13 +194,12 @@ a notebook (rendered in the docs) and a README.
 
 | Example | Content |
 |---|---|
-| [`drone_santo_domingo/`](examples/drone_santo_domingo/) | Drone DSM of Ensanche Quisqueya → a DTM with each of the four methods → per-footprint heights, compared with GBA and a field survey of floors |
+| [`san_francisco_panama.ipynb`](examples/san_francisco_panama.ipynb) | Remote heights of the Panama City example area |
 | [`remote_heights/`](examples/remote_heights/) | Annotated config for the `building-height-remote` CLI |
 
 ```bash
 uv sync --extra remote --extra visualization
-uv run --with jupyterlab jupyter lab examples/drone_santo_domingo/drone_santo_domingo.ipynb
-# or: uv run python examples/drone_santo_domingo/drone_santo_domingo.py
+uv run --with jupyterlab jupyter lab examples/san_francisco_panama.ipynb
 ```
 
 ## Tests

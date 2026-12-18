@@ -7,7 +7,7 @@ name = "building_height"
 version = "0.1.0"
 description = "Extraction of digital terrain models, building heights, roof-part segmentation, roof-inclination classification and slenderness from a digital surface model (DSM) and building footprint polygons."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "EUPL-1.2"
 license-files = ["LICENSE"]
 authors = [{ name = "Miguel Ureña Pliego" }]

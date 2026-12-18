@@ -94,7 +94,7 @@ def load_config(path: str | Path) -> CliConfig:
 
     Any PipelineConfig field (use_ghsl, use_gba, use_copernicus_dsm,
     gba_match_distance_m, ...) may appear at the YAML file's top level,
-    alongside CliConfig's own fields, e.g.:
+    alongside CliConfig's own fields, e.g.::
 
         footprints_path: path/to/footprints.gpkg
         cache_directory: cache

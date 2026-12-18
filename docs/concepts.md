@@ -69,7 +69,7 @@ Ground at each pixel = `PERCENTILE` of the valid DSM pixels in a
 
 - Exact moving percentile via binned window histograms (`BIN_WIDTH`),
   evaluated every `GRID_SPACING` and bilinearly interpolated.
-- Slope bias removed by recomputing the percentile on
+- Slope bias is removed by recomputing the percentile on
   `DSM − smoothed first-pass DTM` (`DETREND_ITERATIONS`).
 
 Defaults (`defaults.DTMStatistics`): `WINDOW_SIZE = 200` m,

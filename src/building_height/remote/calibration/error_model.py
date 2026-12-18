@@ -19,7 +19,7 @@ so this was not a surprising failure in hindsight, a single city's bias
 is not necessarily a property of the data source, it can just as easily
 be a property of that one city.
 
-The rule this module now enforces: a source's bias is only ever applied
+The rule this module enforces: a source's bias is only ever applied
 if it has been measured in at least 2 reference cities and those
 measurements agree (a heterogeneity test, not a vibe check, see
 pool_across_reference_cities). With only one reference city (the current
@@ -57,7 +57,8 @@ class SourceErrorModel:
             weighting even when bias is not applied.
         reference_cities (tuple[str, ...]): Cities whose comparisons went
             into this model.
-        confidence (str): Inspectable label:
+        confidence (str): Inspectable label, one of the following.
+
             - "multi_city_validated": 2+ reference cities measured this
               source's bias and agreed (see pool_across_reference_cities),
               bias is applied.

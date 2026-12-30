@@ -32,6 +32,9 @@ import rasterio as rio
 from . import defaults
 from ._raster import resolve_nodata, sample_raster
 
+_FLAT = 0.01
+"""Value range (metres) below which a histogram has nothing to separate."""
+
 
 def _mode_elevation(pixels: np.ndarray, nodata: float, min_pixel_fraction: float, bins: int, highest: bool) -> float | None:
     """Robust elevation from the highest (or lowest) sufficiently-populated histogram mode.
@@ -49,6 +52,8 @@ def _mode_elevation(pixels: np.ndarray, nodata: float, min_pixel_fraction: float
     valid = pixels[(pixels != nodata) & ~np.isnan(pixels)]
     if len(valid) == 0:
         return None
+    if np.ptp(valid) < _FLAT:
+        return float(np.median(valid))
 
     hist, bin_edges = np.histogram(valid, bins=bins)
     fractions = hist / hist.sum()

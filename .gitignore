@@ -12,7 +12,6 @@ dist/
 .mypy_cache/
 .ruff_cache/
 
-original/
 site/
 *.tif.aux.xml
 .ipynb_checkpoints/
@@ -20,33 +19,17 @@ site/
 .DS_Store
 *.log
 
-check_large_files.py
 
-# Examples (see examples/README.md): inputs in data/ are committed;
-# raw originals, downloads and results are not.
-examples/*/data/_raw/
-examples/*/data/_cache/
-examples/*/output/
 **/_reference_cache/
 
 # Real pilot-city configs/footprints: kept locally, never committed.
-examples/remote_heights/*
-!examples/remote_heights/config.yaml
-!examples/remote_heights/README.md
 
-# Example caches/outputs (large)
-examples/cache/
-examples/**/cache/
+# Rasters and caches
 .cache/
 *.tif
-!examples/**/data/*.tif
 
 docs/_build/
 site/
-
-# Notebook run outputs and caches (reproducible)
-examples/output/
-examples/cache/
 
 # Local tools, caches and OS files
 .claude/
@@ -54,8 +37,6 @@ examples/cache/
 .coverage
 htmlcov/
 
-# Temporary executed notebook copies
-examples/_*.ipynb
 *$py.class
 .hypothesis/
 .tox/
@@ -68,5 +49,20 @@ venv/
 *.swp
 Thumbs.db
 
-# Private examples with custom datasets. Never pushed.
-examples/private/
+# Private notes and secrets
+*.local.md
+/local/
+*.key
+*.pem
+api_keys.json
+
+# Downloaded OSM extracts
+*.osm.pbf
+
+# Result pages of the notebooks: release docs-outputs (tools/docs_outputs.py)
+*_result.html
+
+# Examples: one folder each. Downloads and results stay in its data/.
+!examples/*/data/
+examples/*/data/*
+!examples/*/data/panama_aoi.geojson

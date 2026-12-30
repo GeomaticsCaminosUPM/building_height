@@ -8,12 +8,9 @@ reference city, wherever both exist, and computes the actual observed
 bias and variance of (estimate - true), not a number taken from a paper.
 
 pool_across_reference_cities is the more important function, added after
-a real, concrete failure: applying Santo Domingo's measured GlobalBuildingAtlas
-bias (-4.22m, i.e. GBA under-estimates there) to a structurally different
-target neighborhood (hillside informal housing vs Caribbean urban Santo
-Domingo) made that estimate worse, not better (mean height rose from
-about 4.5m to about 8.7m, moving further from the roughly 2.5-3m that
-neighborhood was independently known to be). GBA's own
+a real, concrete failure: applying one reference city's measured GlobalBuildingAtlas
+bias to a structurally different target neighborhood (hillside informal
+housing) made that estimate worse, not better. GBA's own
 publication documents its error as varying by continent (RMSE 1.5-8.9m),
 so this was not a surprising failure in hindsight, a single city's bias
 is not necessarily a property of the data source, it can just as easily

@@ -73,20 +73,20 @@ def test_pool_with_zero_usable_cities_is_uncalibrated_fallback():
 
 def test_pool_with_one_usable_city_zeroes_out_the_bias():
     # The exact real-world case this whole mechanism exists for: one
-    # real reference city (Santo Domingo) measured a real bias for GBA
+    # real reference city (a reference city) measured a real bias for GBA
     # (-4.22m), applying it elsewhere (a hillside target neighborhood)
     # made things worse. A single city's bias must never be applied on
     # its own.
     true_heights = np.random.default_rng(7).uniform(3, 20, size=200)
     comparison = _make_comparison(true_heights, bias=-4.22, noise_std=2.0, seed=7)
-    santo_domingo = fit_error_model(comparison, "height_source", "height_reference", "santo_domingo")
+    reference_city = fit_error_model(comparison, "height_source", "height_reference", "reference_city")
 
-    pooled = pool_across_reference_cities([santo_domingo])
+    pooled = pool_across_reference_cities([reference_city])
 
     assert pooled.confidence == "single_reference_city"
     assert pooled.bias == 0.0  # not -4.22: the real bias is measured but not trusted yet
-    assert pooled.variance == santo_domingo.variance  # variance is still used
-    assert pooled.reference_cities == ("santo_domingo",)
+    assert pooled.variance == reference_city.variance  # variance is still used
+    assert pooled.reference_cities == ("reference_city",)
 
 
 def test_pool_with_two_agreeing_cities_applies_the_pooled_bias():

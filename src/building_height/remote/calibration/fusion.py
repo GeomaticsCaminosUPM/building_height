@@ -17,7 +17,7 @@ That reduction in variance is real, but it is only earned when the
 sources are actually consistent with each other, drawing on the same
 underlying quantity with independent noise. A real case found while
 testing this against a hillside informal-housing neighborhood very
-different from the calibration city (Santo Domingo) showed that
+different from the calibration city showed that
 assumption failing outright: GHS-BUILT-H (mean about 10.8m) and
 GlobalBuildingAtlas (mean about 2.7m) disagreed by roughly 4x for the
 same buildings, a difference far too large to be explained by either

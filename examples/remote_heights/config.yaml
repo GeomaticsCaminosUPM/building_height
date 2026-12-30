@@ -1,6 +1,6 @@
 # Generic, illustrative config for `building-height-remote` -- see
 # src/building_height/remote/config.py::CliConfig for every field, and
-# the "Remote heights" section of the README for the full walkthrough.
+# docs/guide/remote.md for the full walkthrough.
 # Paths below are placeholders: point them at your own footprints file
 # and a writable cache/output location before running.
 
@@ -8,7 +8,7 @@
 # never downloaded by this package -- you always supply your own.
 footprints_path: path/to/footprints.gpkg
 
-# Where downloaded source rasters/tiles (GHSL, GBA, Copernicus DSM) are
+# Where downloaded source rasters/tiles (GEM-15, GHSL, GBA, Copernicus DSM) are
 # cached between runs. Can grow to a few GB for a city-sized AOI; safe
 # to delete and let the next run re-populate it.
 cache_directory: path/to/cache
@@ -30,8 +30,9 @@ reference_cities:
     dsm_path: path/to/reference_dsm.tif
     footprints_path: path/to/reference_footprints.gpkg
 
-# Which remote sources to fuse -- see the README for what each covers
+# Which remote sources to fuse -- see docs/theory/index.md for what each covers
 # and why Copernicus DSM is gated off above a terrain-relief threshold.
+use_gem15: true
 use_ghsl: true
 use_gba: true
 use_copernicus_dsm: true

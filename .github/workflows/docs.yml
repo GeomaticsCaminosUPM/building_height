@@ -1,40 +1,33 @@
+# Builds the docs on every push to main and publishes them with GitHub Pages (Settings > Pages > Source: GitHub Actions).
 name: docs
-
-# Builds the Sphinx documentation and publishes it with GitHub Pages
-# (Settings > Pages > Source: GitHub Actions). Served at
-# https://geomaticscaminosupm.github.io/building_height/
 on:
   push:
     branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
   pages: write
   id-token: write
-
+env:
+  NO_MKDOCS_2_WARNING: "1"
 concurrency:
   group: pages
   cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      # nbsphinx renders the notebooks' markdown cells with pandoc.
-      - run: sudo apt-get update && sudo apt-get install -y pandoc
-      - run: uv sync --no-sources --group docs
-      # Keep Sphinx's doctree cache (hundreds of MB) out of the published site.
-      - run: uv run --no-sync sphinx-build -b html -d "$RUNNER_TEMP/doctrees" docs site
-      - run: touch site/.nojekyll
-      - uses: actions/upload-pages-artifact@v3
+      # The package is not installed: the API pages are read from the source.
+      - run: pip install -r docs/requirements.txt
+      - run: python3 tools/docs_outputs.py fetch
+      - run: mkdocs build --strict --site-dir site
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
-
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -43,4 +36,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

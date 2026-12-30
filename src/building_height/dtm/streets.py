@@ -4,8 +4,7 @@ Streets are almost always at ground level and are one of the most complete
 vector layers available worldwide via OpenStreetMap. This method:
 
 1. Downloads the local OSM street network intersecting the DSM extent
-   (:func:`building_height._osm.download_streets`, itself backed by a direct
-   OSM API extract rather than the Overpass API).
+   (:func:`building_height._osm.download_streets`, read by :mod:`pygeofeatures.osm`).
 2. Samples points every ``sampling_distance`` pixels along the streets
    (:func:`building_height._osm.sample_points_along_lines`), and restricts
    sampling to within ``street_buffer`` metres of a street centerline -- a
@@ -60,7 +59,7 @@ def from_streets(
     nodata: float = defaults.DTM.NODATA,
     area_of_interest: gpd.GeoSeries | None = None,
     network_type: str = defaults.DTMStreets.NETWORK_TYPE,
-    osm_extract_path: str | None = None,
+    pbf: str | None = None,
     return_points: bool = False,
 ) -> np.ndarray | tuple[np.ndarray, gpd.GeoDataFrame]:
     """Compute a DTM by sampling ground elevation along OSM streets.
@@ -90,8 +89,7 @@ def from_streets(
         area_of_interest (gpd.GeoSeries | None): Optional area restricting where the
             DTM is computed (defaults to the DSM extent).
         network_type (str): OSM street network type (default ``"drive"``).
-        osm_extract_path (str | None): Optional path to reuse/write the raw OSM XML
-            extract (see :func:`building_height._osm.download_osm_extract`).
+        pbf (str | None): ``.osm.pbf`` file with the streets; ``None`` downloads them.
         return_points (bool): If ``True``, also return the ground seed points used
             for the final interpolation (with a ``height`` column).
 
@@ -114,7 +112,7 @@ def from_streets(
         write_depression_free_dsm(dsm_path, cleaned, img_bounds, resolution, nodata, max_depression_depth, footprints)
         dsm_path = cleaned
 
-    streets = download_streets(source_bounds, network_type=network_type, osm_extract_path=osm_extract_path)
+    streets = download_streets(source_bounds, network_type=network_type, pbf=pbf)
     streets = streets[streets.intersects(img_bounds.to_crs(streets.crs).union_all())]
     streets = streets.to_crs(streets.estimate_utm_crs())
 

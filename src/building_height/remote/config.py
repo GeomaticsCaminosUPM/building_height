@@ -19,15 +19,13 @@ class PipelineConfig:
     """Configuration for a building_height.remote run.
 
     Attributes:
+        use_gem15 (bool): Whether to use GEM-15, the 15 m surface and ground
+            models of Google.
         use_ghsl (bool): Whether to sample GHS-BUILT-H (JRC, about 100m grid).
         use_gba (bool): Whether to use GlobalBuildingAtlas. GBA is CC BY-NC
-            4.0 (non-commercial): revisit before any commercial use, see
-            sources/gba.py.
+            4.0 (non-commercial): revisit before any commercial use.
         use_copernicus_dsm (bool): Whether to download Copernicus GLO-30 and
-            run it through building_height's DTM/height pipeline.
-        gba_match_distance_m (float): Max distance between a decoded GBA Plus
-            Code point and a footprint centroid for a trusted match (derivation
-            in sources/gba.py).
+            run it through building_height's DTM/height pipeline, where GEM-15 has no value.
         gba_min_plausible_height_m (float): Lower sanity bound for a GBA height.
         gba_max_plausible_height_m (float): Upper sanity bound for a GBA height.
         copernicus_dtm_method (str): building_height.dtm method run on the
@@ -43,11 +41,11 @@ class PipelineConfig:
             each source's raster work.
     """
 
+    use_gem15: bool = True
     use_ghsl: bool = True
     use_gba: bool = True
     use_copernicus_dsm: bool = True
 
-    gba_match_distance_m: float = 25.0
     gba_min_plausible_height_m: float = 1.5
     gba_max_plausible_height_m: float = 100.0
 
@@ -93,7 +91,7 @@ def load_config(path: str | Path) -> CliConfig:
     """Load a CliConfig from a YAML file.
 
     Any PipelineConfig field (use_ghsl, use_gba, use_copernicus_dsm,
-    gba_match_distance_m, ...) may appear at the YAML file's top level,
+    gba_min_plausible_height_m, ...) may appear at the YAML file's top level,
     alongside CliConfig's own fields, e.g.::
 
         footprints_path: path/to/footprints.gpkg
@@ -101,9 +99,9 @@ def load_config(path: str | Path) -> CliConfig:
         output_directory: output/mycity
         error_models_path: cache/error_models.json
         reference_cities:
-          - city: santo_domingo
-            dsm_path: path/to/santo_domingo_dsm.tif
-            footprints_path: path/to/santo_domingo_footprints.gpkg
+          - city: san_francisco
+            dsm_path: path/to/san_francisco_dsm.tif
+            footprints_path: path/to/san_francisco_footprints.gpkg
         use_gba: false
         copernicus_dtm_method: from_buildings
 

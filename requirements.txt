@@ -1,0 +1,13 @@
+geohierarchy @ git+https://github.com/CityScope/geohierarchy@more-sources-and-layers
+pygeofeatures @ git+https://github.com/CityScope/pyGeoFeatures@more-sources-and-layers
+pycensus @ git+https://github.com/CityScope/pyCensus.git@more-sources-and-layers
+footprint_attributes @ git+https://github.com/GeomaticsCaminosUPM/footprint_attributes
+numpy>=1.24
+scipy>=1.10
+pandas>=2.0
+polars>=1.0.0
+geopandas>=0.14
+shapely>=2.0
+rasterio>=1.3
+pyproj>=3.5
+requests>=2.31

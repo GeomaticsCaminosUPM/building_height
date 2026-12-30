@@ -12,8 +12,6 @@ seismic-risk analysis:
   footprint (:func:`building_height.dtm.from_buildings`) and (4) a free
   global bare-earth DTM vertically aligned to the DSM
   (:func:`building_height.dtm.from_global`).
-- :mod:`building_height.global_dem` -- download crops of free global
-  elevation models (FABDEM, GEDTM30, Copernicus GLO-30).
 - :mod:`building_height.preprocessing` -- warp a raw drone DSM to a
   projected, metric working copy (:func:`building_height.preprocessing.prepare_dsm`).
 - :mod:`building_height.height` -- robust building height (roof elevation
@@ -36,8 +34,10 @@ seismic-risk analysis:
 - :mod:`building_height.slenderness` -- height-to-footprint-size slenderness,
   using `footprint_attributes <https://github.com/GeomaticsCaminosUPM/footprint_attributes>`_
   for the horizontal size (:func:`building_height.slenderness.slenderness`).
-- :mod:`building_height.consolidate` -- final ``height`` / ``nFloors`` from ranked
-  source columns (:func:`building_height.consolidate.consolidate_heights`).
+- :mod:`building_height.consolidate` -- final ``height`` and ``nFloors`` from your heights (survey, drone, Vantor) and
+  the public ones (:func:`building_height.consolidate.assign_heights`).
+- :mod:`building_height.comparison` -- surfaces, ground methods and public heights compared on the same buildings.
+- :mod:`building_height.remote` -- heights from public data with a calibrated error, where there is no local DSM.
 - :mod:`building_height.defaults` -- every tunable parameter's default value,
   in one place.
 
@@ -46,10 +46,12 @@ part downslope aspect, street/terrain gradient direction), it is a **compass
 bearing** -- degrees clockwise from north -- computed after reprojecting to a
 metric (UTM) coordinate reference system, never a raw mathematical angle.
 
+Public heights are downloaded and matched to footprints by :mod:`pygeofeatures.buildings`.
+
 See each module's docstring for the underlying methodology and formulas.
 """
 
-from . import consolidate, defaults, dtm, global_dem, height, preprocessing, roof_gradient, roof_parts, slenderness, surroundings
-from .consolidate import PRIORITY, complete_heights, consolidate_heights, normalize_height_columns
+from . import consolidate, defaults, dtm, height, preprocessing, roof_gradient, roof_parts, slenderness, surroundings
+from .consolidate import PRIORITY, assign_heights, consolidate_heights
 
-__all__ = ["consolidate", "PRIORITY", "complete_heights", "consolidate_heights", "normalize_height_columns", "dtm", "global_dem", "height", "preprocessing", "roof_gradient", "roof_parts", "slenderness", "surroundings", "defaults"]
+__all__ = ["PRIORITY", "assign_heights", "consolidate", "consolidate_heights", "dtm", "height", "preprocessing", "roof_gradient", "roof_parts", "slenderness", "surroundings", "defaults"]

@@ -2,8 +2,8 @@
 
 Covers: north-up orientation of TIN-interpolated DTMs (regression: they used
 to be rotated 180 degrees), closed-depression masking, the moving-window
-percentile of method 2, the global-DTM method 4 and its vertical offset, the
-global DEM tile naming, DSM preparation, and per-pixel ``DSM - DTM``
+percentile of method 2, the global-DTM method 4 and its vertical offset and
+download, DSM preparation, and per-pixel ``DSM - DTM``
 statistics. Everything runs on small synthetic rasters, no network.
 """
 
@@ -15,10 +15,11 @@ import pytest
 import rasterio
 import shapely
 
-from building_height import dtm, global_dem, height
+from building_height import dtm, height
 from building_height._geometry import tin_interpolate
 from building_height._raster import read_on_grid, save_raster
 from building_height.dtm._depressions import deep_depressions
+from building_height.dtm import global_dtm
 from building_height.dtm.global_dtm import estimate_vertical_offset
 from building_height.dtm.statistics import moving_window_percentile
 from building_height.preprocessing import prepare_dsm
@@ -142,20 +143,25 @@ def test_from_global_aligns_reference_to_dsm(tmp_path):
     assert np.abs(result[inner] - truth[inner]).mean() < 0.5
 
 
-def test_global_dem_tile_names():
-    assert global_dem.tiles_covering((-69.96, 18.45, -69.93, 18.47)) == [(18, -70)]
-    fabdem = global_dem.SOURCES["fabdem"].url_for_tile(18, -70)
-    assert fabdem.endswith("N10W070-N20W060_FABDEM_V1-2.zip/N18W070_FABDEM_V1-2.tif")
-    assert global_dem.SOURCES["fabdem"].url_for_tile(-1, 5).endswith("S10E000-N00E010_FABDEM_V1-2.zip/S01E005_FABDEM_V1-2.tif")
-    copernicus = global_dem.SOURCES["copernicus"].url_for_tile(18, -70)
-    assert "Copernicus_DSM_COG_10_N18_00_W070_00_DEM" in copernicus
-    assert global_dem.SOURCES["gedtm30"].bare_earth
-    with pytest.raises(ValueError):
-        global_dem.download((0, 0, 1, 1), source="nope")
+def test_from_global_reads_pygeofeatures_with_a_margin(tmp_path, monkeypatch):
+    path, bounds, footprints, ground = _sloped_scene(tmp_path)
+    global_path = tmp_path / "global.tif"
+    save_raster(str(global_path), ground, bounds, nodata=NODATA)
+    calls = {}
+
+    def load(aoi, cache_dir, source, margin):
+        calls.update(box=aoi.total_bounds, cache_dir=cache_dir, source=source, margin=margin)
+        return global_path
+
+    monkeypatch.setattr(global_dtm.terrain, "load", load)
+    dtm.from_global(path, resolution=(2.0, 2.0), vertical_offset=None, cache_dir=tmp_path)
+    area = bounds.to_crs(4326).total_bounds
+    assert calls["source"] == "fabdem" and calls["margin"] == 0.0 and calls["cache_dir"] == tmp_path
+    np.testing.assert_allclose(calls["box"], area + [-0.005, -0.005, 0.005, 0.005], atol=1e-6)
 
 
 def test_prepare_dsm_reprojects_and_averages(tmp_path):
-    # 0.1 m-ish DSM in EPSG:4326 around Santo Domingo, value = 50 + column parity noise.
+    # 0.1 m-ish DSM in EPSG:4326 around a reference city, value = 50 + column parity noise.
     lon0, lat0, step = -69.95, 18.46, 1e-6
     array = np.full((400, 400), 50.0, dtype="float32")
     array[:, ::2] += 1.0

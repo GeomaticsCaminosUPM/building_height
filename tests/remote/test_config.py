@@ -26,12 +26,12 @@ def test_pipeline_fields_are_recognized_at_top_level(tmp_path):
         "footprints_path: footprints.gpkg\n"
         "cache_directory: cache\n"
         "use_gba: false\n"
-        "gba_match_distance_m: 50.0\n"
+        "gba_min_plausible_height_m: 2.5\n"
         "copernicus_dtm_method: from_buildings\n"
     )
     config = load_config(config_path)
     assert config.pipeline.use_gba is False
-    assert config.pipeline.gba_match_distance_m == 50.0
+    assert config.pipeline.gba_min_plausible_height_m == 2.5
     assert config.pipeline.copernicus_dtm_method == "from_buildings"
 
 
@@ -54,15 +54,15 @@ def test_all_cli_and_calibrate_fields_load_correctly(tmp_path):
         "output_directory: output\n"
         "error_models_path: cache/error_models.json\n"
         "reference_cities:\n"
-        "  - city: santo_domingo\n"
+        "  - city: reference_city\n"
         "    dsm_path: dsm.tif\n"
-        "    footprints_path: sd_footprints.gpkg\n"
+        "    footprints_path: sf_footprints.gpkg\n"
     )
     config = load_config(config_path)
     assert config.output_directory == "output"
     assert config.error_models_path == "cache/error_models.json"
     assert config.reference_cities == [
-        {"city": "santo_domingo", "dsm_path": "dsm.tif", "footprints_path": "sd_footprints.gpkg"}
+        {"city": "reference_city", "dsm_path": "dsm.tif", "footprints_path": "sf_footprints.gpkg"}
     ]
 
 
@@ -72,9 +72,9 @@ def test_multiple_reference_cities_load_correctly(tmp_path):
         "footprints_path: footprints.gpkg\n"
         "cache_directory: cache\n"
         "reference_cities:\n"
-        "  - city: santo_domingo\n"
+        "  - city: reference_city\n"
         "    dsm_path: sd_dsm.tif\n"
-        "    footprints_path: sd_footprints.gpkg\n"
+        "    footprints_path: sf_footprints.gpkg\n"
         "  - city: another_city\n"
         "    dsm_path: another_dsm.tif\n"
         "    footprints_path: another_footprints.gpkg\n"

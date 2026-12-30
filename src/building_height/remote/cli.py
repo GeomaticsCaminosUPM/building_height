@@ -71,8 +71,8 @@ def _cmd_validate(args: argparse.Namespace) -> int:
             logger.info("reference city '%s': DSM found at %s", entry.get("city"), dsm_path)
 
     logger.info(
-        "sources enabled: ghsl=%s gba=%s copernicus_dsm=%s",
-        config.pipeline.use_ghsl, config.pipeline.use_gba, config.pipeline.use_copernicus_dsm,
+        "sources enabled: gem15=%s ghsl=%s gba=%s copernicus_dsm=%s",
+        config.pipeline.use_gem15, config.pipeline.use_ghsl, config.pipeline.use_gba, config.pipeline.use_copernicus_dsm,
     )
     logger.info("validate: OK")
     return 0

@@ -1,10 +1,10 @@
 """DTM method 4: a global bare-earth DTM aligned to the DSM.
 
-The global DTM (default FABDEM, :mod:`building_height.global_dem`) is
+The global DTM (default FABDEM, read by ``pygeofeatures.terrain``) is
 resampled onto the working grid and shifted by a constant vertical offset:
 the mode of ``DSM - global`` over pixels away from footprints (mostly
 ground, so the mode is the datum difference; cars/trees only add a positive
-tail). At ~30 m it only captures the large-scale terrain; expect 1-3 m local
+tail). At 15 to 30 m it only captures the large-scale terrain; expect 1-3 m local
 errors in built-up areas.
 """
 
@@ -16,9 +16,10 @@ import geopandas as gpd
 import numpy as np
 import rasterio as rio
 import scipy.ndimage
+import shapely
+from pygeofeatures import terrain
 
 from .. import defaults
-from .. import global_dem as _global_dem
 from .._raster import projected_bounds, read_on_grid, resolve_nodata
 from ._building_mask import rasterize_building_mask
 
@@ -86,14 +87,15 @@ def from_global(
             ``offset_buffer``) when estimating the vertical offset. Strongly recommended.
         global_dem_path (str | None): Global DEM raster to use. If ``None``, a
             crop of ``source`` is downloaded (and cached).
-        source (str): Global DEM source (``"fabdem"``, ``"gedtm30"`` or ``"copernicus"``).
+        source (str): Source of ``pygeofeatures.terrain.load``: ``"fabdem"`` (non commercial use only),
+            ``"gem15"`` (15 m), ``"gedtm30"``, ``"copernicus"`` or an OpenTopography model.
         vertical_offset (str | float | None): ``"auto"`` (see :func:`estimate_vertical_offset`),
             metres to add to the global DEM, or ``None`` for no correction.
         offset_buffer (float): Exclusion buffer (metres) around footprints for the
             offset estimate.
         offset_bin_width (float): Histogram bin width (metres) for the offset estimate.
         resampling (str): GDAL resampling name (``"cubic"``, ``"bilinear"``, ...).
-        cache_dir (str | Path | None): Download cache directory.
+        cache_dir (str | Path | None): Download cache directory; ``None`` = that of pygeofeatures.
         nodata (float): Nodata value of the DSM (auto-resolved if ``None``); also
             written to output pixels without data.
         area_of_interest (gpd.GeoSeries | None): Optional area restricting where the DTM is computed.
@@ -109,7 +111,10 @@ def from_global(
     nodata = resolve_nodata(dsm_path, nodata)
     img_bounds = projected_bounds(dsm_path, area_of_interest)
     if global_dem_path is None:
-        global_dem_path = str(_global_dem.download(img_bounds, source=source, cache_dir=cache_dir))
+        west, south, east, north = img_bounds.to_crs(4326).total_bounds
+        pad = defaults.DTMGlobal.DOWNLOAD_MARGIN
+        box = gpd.GeoSeries([shapely.box(west - pad, south - pad, east + pad, north + pad)], crs=4326)
+        global_dem_path = str(terrain.load(box, cache_dir, source=source, margin=0.0))
 
     reference = read_on_grid(str(global_dem_path), img_bounds, resolution, resampling=rio.enums.Resampling[resampling])
     if np.isnan(reference).all():

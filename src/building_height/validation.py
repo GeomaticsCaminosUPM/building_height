@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-__all__ = ["compare_heights"]
+__all__ = ["compare_heights", "height_errors"]
 
 
 def compare_heights(
@@ -66,3 +66,27 @@ def compare_heights(
                 )
         rows.append(row)
     return pd.DataFrame(rows).set_index("height")
+
+
+def height_errors(heights: pd.DataFrame, reference: pd.Series, tolerance: float = 3.0) -> pd.DataFrame:
+    """Error of each height column against a reference height, in metres.
+
+    Args:
+        heights (pd.DataFrame): One column per height estimate, rows = buildings.
+        reference (pd.Series): Reference height, aligned with ``heights``.
+        tolerance (float): Error (metres) counted in ``within``.
+
+    Returns:
+        pd.DataFrame: Indexed by the columns of ``heights``, with ``n``, ``bias`` (mean of
+            estimate minus reference), ``mae``, ``rmse``, ``within`` (share of the buildings)
+            and ``spearman``.
+    """
+    rows = {}
+    for column in heights.columns:
+        error = (heights[column] - reference).dropna()
+        rows[column] = {
+            "n": len(error), "bias": error.mean(), "mae": error.abs().mean(), "rmse": float(np.sqrt((error**2).mean())),
+            "within": (error.abs() <= tolerance).mean(),
+            "spearman": heights[column].corr(reference, method="spearman"),
+        }
+    return pd.DataFrame.from_dict(rows, orient="index")

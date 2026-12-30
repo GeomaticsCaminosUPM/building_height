@@ -13,13 +13,16 @@ Two entry points:
   a saved calibration, and produces the fused per-building output.
 
 Sources are tiered, not treated as equal statistical partners run
-unconditionally: GlobalBuildingAtlas (a real per-building measurement)
-is tried first wherever enabled, GHS-BUILT-H is only sampled for
+unconditionally: GEM-15 (15 m surface model) is the most accurate one in
+the areas checked, so without a calibration its value is used alone
+wherever it has one (see _uncalibrated_choice). GlobalBuildingAtlas (a
+real per-building estimate) covers the rest, GHS-BUILT-H is only sampled for
 buildings GBA did not cover, and only if GBA's own covered buildings
 suggest this is not a low-rise context GHS-BUILT-H is known to fail on
-(see _should_attempt_ghsl). Copernicus GLO-30 has its own terrain-relief
-gate before extraction even starts (see sources/copernicus_dsm.py).
-This tiering exists because blindly fusing all three as equally-trusted
+(see _should_attempt_ghsl). Copernicus GLO-30 is only read where GEM-15
+has nothing, and has its own terrain-relief gate before extraction even
+starts (see sources/copernicus_dsm.py).
+This tiering exists because blindly fusing sources as equally-trusted
 inputs, tested for real against a hillside informal-housing
 neighborhood, made the result worse than GBA alone (see
 calibration/error_model.py's docstring and this project's README.md for
@@ -37,6 +40,7 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import rasterio
+from pygeofeatures.buildings import source_heights
 
 from building_height.remote._logging import get_logger
 from building_height.remote.calibration.error_model import (
@@ -51,19 +55,17 @@ from building_height.remote.footprints import get_footprints, load_footprints
 from building_height.remote.outputs import write_outputs, write_quality_report
 from building_height.remote.quality import assess_source_yield
 from building_height.remote.sources.copernicus_dsm import estimate_height_from_copernicus
-from building_height.remote.sources.gba import sample_gba_height
-from building_height.remote.sources.ghsl_built_h import sample_ghsl_height
 
 logger = get_logger(__name__)
 
-SOURCE_COLUMNS = ["height_ghsl", "height_gba", "height_public_dsm"]
+SOURCE_COLUMNS = ["height_gem15", "height_ghsl", "height_gba", "height_public_dsm"]
 
 # GHS-BUILT-H is only attempted where GBA's own covered buildings do not
 # already suggest a low-rise context: tested directly, GHS-BUILT-H's
 # mean was about 10.8m in one hillside informal-housing target
 # neighborhood (short housing, GBA's own covered median about 2.5m
 # there) against a true height of roughly 2.5-3m, but was essentially
-# unbiased in Santo Domingo (taller, more formal stock, GBA's own
+# unbiased in a reference city (taller, more formal stock, GBA's own
 # covered median well above this threshold). A heuristic gate, not
 # independently validated across many cities yet, see
 # calibration/error_model.py's docstring for the same caveat applied to
@@ -87,6 +89,20 @@ def _empty_source(footprints: gpd.GeoDataFrame, source_name: str) -> pd.Series:
         pd.Series: All-NaN Series indexed by ``id``.
     """
     return pd.Series(np.nan, index=footprints["id"], name=source_name)
+
+
+def _heights_of(source: str, footprints: gpd.GeoDataFrame, cache_dir: Path) -> pd.Series:
+    """Height of one source of pygeofeatures on the footprints.
+
+    Args:
+        source (str): ``"gem15"``, ``"gba"`` or ``"ghsl"``.
+        footprints (gpd.GeoDataFrame): Footprints with an ``id`` column.
+        cache_dir (Path): Cache directory.
+
+    Returns:
+        pd.Series: Height in metres indexed by ``id``.
+    """
+    return pd.Series(source_heights(footprints, source, cache_dir), index=footprints["id"])
 
 
 def _run_source_safely(
@@ -188,6 +204,10 @@ def _collect_sources(
     exactly like the old single-shot call did: same columns, same row
     order, same dtypes, nothing observable changes for a caller.
 
+    GEM-15 and GlobalBuildingAtlas are the exception. GEM-15 solves
+    neighbouring buildings together and GlobalBuildingAtlas is read once per
+    area, so they get all the footprints at once.
+
     Args:
         footprints (gpd.GeoDataFrame): Footprints with ``id`` and ``geometry``.
         cache_dir (Path): Root cache directory for downloaded data.
@@ -197,6 +217,22 @@ def _collect_sources(
     Returns:
         gpd.GeoDataFrame: Footprints with one column per source.
     """
+    if config.use_gem15:
+        with rasterio.Env(GDAL_CACHEMAX=config.gdal_cache_max_mb):
+            gem15 = _run_source_safely("height_gem15", footprints, lambda: _heights_of("gem15", footprints, cache_dir))
+    else:
+        gem15 = _empty_source(footprints, "height_gem15")
+    if config.use_gba:
+        plausible = (config.gba_min_plausible_height_m, config.gba_max_plausible_height_m)
+        gba = _run_source_safely(
+            "height_gba", footprints,
+            lambda: _heights_of("gba", footprints, cache_dir).where(lambda h: h.between(*plausible)),
+        )
+    else:
+        gba = _empty_source(footprints, "height_gba")
+    footprints = footprints.merge(gem15, left_on="id", right_index=True, how="left")
+    footprints = footprints.merge(gba, left_on="id", right_index=True, how="left")
+
     if len(footprints) <= config.source_chunk_size:
         with rasterio.Env(GDAL_CACHEMAX=config.gdal_cache_max_mb):
             return _collect_sources_one_batch(footprints, cache_dir, config, apply_ghsl_gate)
@@ -217,11 +253,12 @@ def _collect_sources(
 def _collect_sources_one_batch(
     footprints: gpd.GeoDataFrame, cache_dir: Path, config: PipelineConfig, apply_ghsl_gate: bool = True
 ) -> gpd.GeoDataFrame:
-    """Run every enabled source against one batch, one column per source.
+    """Run GHS-BUILT-H and Copernicus against one batch, one column per source.
 
-    Tiered, not run unconditionally: GBA first, then GHS-BUILT-H only
+    Tiered, not run unconditionally: GHS-BUILT-H only
     where GBA's own results suggest it is worth trying (see
-    _should_attempt_ghsl), then Copernicus (which has its own terrain
+    _should_attempt_ghsl), then Copernicus, only when GEM-15 gave no
+    value in the batch (it has its own terrain
     gate, see sources/copernicus_dsm.py, always applied regardless of
     apply_ghsl_gate: that gate is about avoiding a known-broken
     extraction, not a nuanced bias question, so there is nothing to
@@ -230,7 +267,8 @@ def _collect_sources_one_batch(
     little coverage never removes the others.
 
     Args:
-        footprints (gpd.GeoDataFrame): Footprints with ``id`` and ``geometry``.
+        footprints (gpd.GeoDataFrame): Footprints with ``id``, ``geometry``,
+            ``height_gem15`` and ``height_gba``.
         cache_dir (Path): Root cache directory for downloaded data.
         config (PipelineConfig): Pipeline configuration.
         apply_ghsl_gate (bool): ``True`` for a normal run(); ``False`` for
@@ -238,31 +276,13 @@ def _collect_sources_one_batch(
             unconditionally to learn bias in as many contexts as possible.
 
     Returns:
-        gpd.GeoDataFrame: Footprints with ``height_gba``, ``height_ghsl`` and
+        gpd.GeoDataFrame: Footprints with ``height_ghsl`` and
             ``height_public_dsm`` columns.
     """
     result = footprints.copy()
 
-    if config.use_gba:
-        gba = _run_source_safely(
-            "height_gba",
-            footprints,
-            lambda: sample_gba_height(
-                footprints,
-                cache_dir / "gba",
-                match_distance_m=config.gba_match_distance_m,
-                min_plausible_height_m=config.gba_min_plausible_height_m,
-                max_plausible_height_m=config.gba_max_plausible_height_m,
-            ),
-        )
-    else:
-        gba = _empty_source(footprints, "height_gba")
-    result = result.merge(gba, left_on="id", right_index=True, how="left")
-
-    if config.use_ghsl and (not apply_ghsl_gate or _should_attempt_ghsl(gba)):
-        ghsl = _run_source_safely(
-            "height_ghsl", footprints, lambda: sample_ghsl_height(footprints, cache_dir / "ghsl")
-        )
+    if config.use_ghsl and (not apply_ghsl_gate or _should_attempt_ghsl(footprints["height_gba"])):
+        ghsl = _run_source_safely("height_ghsl", footprints, lambda: _heights_of("ghsl", footprints, cache_dir))
     else:
         ghsl = _empty_source(footprints, "height_ghsl")
     result = result.merge(ghsl, left_on="id", right_index=True, how="left")
@@ -280,13 +300,31 @@ def _collect_sources_one_batch(
             return pd.Series(np.nan, index=footprints["id"])
         return copernicus.set_index("id")["building_height"]
 
-    if config.use_copernicus_dsm:
+    if config.use_copernicus_dsm and (not apply_ghsl_gate or footprints["height_gem15"].isna().all()):
         copernicus = _run_source_safely("height_public_dsm", footprints, _fetch_copernicus)
     else:
         copernicus = _empty_source(footprints, "height_public_dsm")
     result = result.merge(copernicus, left_on="id", right_index=True, how="left")
 
     return result
+
+
+def _uncalibrated_choice(sources: pd.DataFrame) -> pd.DataFrame:
+    """Leave GEM-15 alone where it has a value.
+
+    Without error models every source weighs the same, and the average with
+    a less accurate source is worse than GEM-15.
+
+    Args:
+        sources (pd.DataFrame): One column per source.
+
+    Returns:
+        pd.DataFrame: Copy with the other sources empty where GEM-15 has a value.
+    """
+    others = [c for c in SOURCE_COLUMNS if c != "height_gem15"]
+    chosen = sources.copy()
+    chosen.loc[chosen["height_gem15"].notna(), others] = np.nan
+    return chosen
 
 
 class ReferenceCity:
@@ -404,11 +442,12 @@ def run(
 
     Args:
         footprints_path: Footprint layer (path or GeoDataFrame). ``None``
-            downloads them for ``aoi`` with footprint_downloaders.
+            downloads them for ``aoi`` with pygeofeatures.
         output_dir: Output directory (``None`` skips writing).
         cache_dir: Root cache directory for downloaded data (default ``.cache``).
-        error_models: Calibrated per-source models (``None``: uncalibrated
-            fallback, wider uncertainty, no bias correction).
+        error_models: Calibrated per-source models. ``None`` takes GEM-15
+            alone where it has a value and the other sources elsewhere, with
+            an assumed uncertainty and no bias correction.
         config: Pipeline configuration (default if ``None``).
         aoi: Area of interest for the footprint download.
 
@@ -421,7 +460,7 @@ def run(
     footprints = get_footprints(footprints_path, aoi, cache_dir / "footprints", keep_columns=True)
 
     sources = _collect_sources(footprints, cache_dir, config)
-    fused = fuse_dataframe(sources, SOURCE_COLUMNS, error_models or {})
+    fused = fuse_dataframe(sources if error_models else _uncalibrated_choice(sources), SOURCE_COLUMNS, error_models or {})
 
     result = footprints.merge(sources[["id"] + SOURCE_COLUMNS], on="id").merge(fused, on="id")
 

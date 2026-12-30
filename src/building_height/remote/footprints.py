@@ -1,8 +1,8 @@
 """Loads a building footprint layer, or downloads one for an AOI.
 
 A user-supplied layer is always preferred. Only when none is given are
-footprints downloaded with ``footprint_downloaders`` (Overture > OSM >
-Microsoft, best source first, gaps filled by the others).
+footprints downloaded with :func:`pygeofeatures.buildings.load_footprints`
+(best source first, gaps filled by the others).
 """
 
 from __future__ import annotations
@@ -60,7 +60,8 @@ def get_footprints(
         aoi: Area of interest used for the download (shapely geometry in
             EPSG:4326, GeoDataFrame, bbox ``(minx, miny, maxx, maxy)`` or file path).
         cache_dir: Cache directory for the downloaders.
-        sources: Footprint sources in priority order (default: all, best first).
+        sources: Keys of ``pygeofeatures.buildings.SOURCES`` in priority order
+            (default: all, best first).
         keep_columns: Keep extra columns of user-supplied footprints (height columns).
 
     Returns:
@@ -72,9 +73,13 @@ def get_footprints(
     if footprints is None:
         if aoi is None:
             raise ValueError("Provide footprints or an aoi to download them for")
-        from footprint_downloaders import download_footprints
+        from pygeofeatures import buildings
+        from pygeofeatures.osm.areas import as_area
 
-        gdf = download_footprints(aoi, sources, cache_dir=cache_dir)
+        area = as_area(gpd.read_file(aoi) if isinstance(aoi, (str, Path)) else aoi)
+        keys = [sources] if isinstance(sources, str) else sources
+        gdf = buildings.load_footprints(area, sources=keys, cache_dir=cache_dir)
+        gdf = gdf.rename(columns={"building_id": "id"})
         return gdf[["id", "geometry"]].reset_index(drop=True)
     if isinstance(footprints, gpd.GeoDataFrame):
         gdf = footprints.to_crs("EPSG:4326") if footprints.crs is not None else footprints

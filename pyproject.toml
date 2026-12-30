@@ -1,75 +1,56 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
 [project]
 name = "building_height"
 version = "0.1.0"
 description = "Extraction of digital terrain models, building heights, roof-part segmentation, roof-inclination classification and slenderness from a digital surface model (DSM) and building footprint polygons."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.11.5"
 license = "EUPL-1.2"
 license-files = ["LICENSE"]
 authors = [{ name = "Miguel Ureña Pliego" }]
 dependencies = [
+    "geohierarchy @ git+https://github.com/CityScope/geohierarchy@more-sources-and-layers",
+    "pygeofeatures @ git+https://github.com/CityScope/pyGeoFeatures@more-sources-and-layers",
+    "footprint_attributes @ git+https://github.com/GeomaticsCaminosUPM/footprint_attributes",
     "numpy>=1.24",
     "scipy>=1.10",
     "pandas>=2.0",
+    "polars>=1.0.0",
     "geopandas>=0.14",
     "shapely>=2.0",
     "rasterio>=1.3",
     "pyproj>=3.5",
-    "osmnx>=1.9",
-    "requests>=2.31",
-    "footprint_attributes @ git+https://github.com/GeomaticsCaminosUPM/footprint_attributes",
-    "footprint-downloaders @ git+https://github.com/GeomaticsCaminosUPM/footprint_downloaders",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest"]
-# Everything needed for building_height.visualization and running the
-# example notebooks/scripts -- not required for the core DSM/DTM/height pipeline.
+# building_height.visualization and the example notebooks.
 visualization = [
-    "fancymaps[widgets] @ git+https://github.com/GeomaticsCaminosUPM/fancymaps",
-    "jupyter>=1.0",
-    "nbconvert>=7",
-    "folium>=0.16",
-    "branca>=0.7",
+    "fancymaps[notebook,raster] @ git+https://github.com/CityScope/fancymaps@more-sources-and-layers",
     "ipykernel>=6.29",
     "matplotlib>=3.7",
 ]
-# Mirrors [dependency-groups].docs below (kept as a real pip extra so
-# `pip install .[docs]` works for non-uv consumers). Keep both in sync.
-docs = [
-    "ipython>=8.18.0",
-    "myst-parser>=3.0.1",
-    "nbsphinx>=0.9.8",
-    "sphinx>=7.4.7",
-    "furo>=2024.8.6",
-]
-# building_height.remote: sourcing a DSM or a direct per-building height
-# from public data (GHS-BUILT-H, GlobalBuildingAtlas, Copernicus GLO-30)
-# for a city with no local DSM, calibrated against this package's own
-# output on a real DSM in a reference city.
+# building_height.remote: heights from public data for a city without a local DSM.
 remote = ["pyyaml>=6.0"]
+# building_height.dtm.from_bulldozer.
+bulldozer = ["bulldozer-dtm>=1.4"]
+test = ["pytest>=8", "pyyaml>=6.0"]
 
 [project.scripts]
 building-height-remote = "building_height.remote.cli:main"
 
 [dependency-groups]
-dev = ["pytest"]
-docs = [
-    "ipython>=8.18.0",
-    "myst-parser>=3.0.1",
-    "nbsphinx>=0.9.8",
-    "sphinx>=7.4.7",
-    "furo>=2024.8.6",
-]
+dev = ["pytest", "pyyaml>=6.0", "ruff>=0.5"]
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.hatch.metadata]
+allow-direct-references = true
 
-[tool.uv.sources]
-# Local editable siblings for development; pip/Colab use the git URLs above.
-footprint-downloaders = { path = "../footprint_downloaders", editable = true }
-fancymaps = { path = "../fancymaps", editable = true }
+[tool.hatch.build.targets.wheel]
+packages = ["src/building_height"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["network: needs the network; run with -m network"]
+addopts = "-m 'not network'"

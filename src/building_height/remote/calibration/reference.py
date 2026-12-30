@@ -5,8 +5,7 @@ sources in error_model.py.
 "Best available", not "certified true": this project's own
 investigation of building_height (see README.md) found that the DSM's
 own provenance (drone survey, LiDAR, satellite stereo) is not
-documented anywhere in that package, including for its own bundled
-Santo Domingo example. Treat this tier as the most trustworthy local
+documented anywhere in that package. Treat this tier as the most trustworthy local
 information available, not an independently validated survey.
 """
 

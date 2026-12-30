@@ -1,7 +1,7 @@
 """DTM method 2: low percentile of the DSM in a moving window around every pixel.
 
 Ground = the ``percentile`` (default 5th) of the valid DSM pixels in a
-``window_size`` (default 200 m) square centred on each pixel. Pixels near
+``window_size`` (default 60 m) square centred on each pixel. Pixels near
 footprints (``buffer``) and in deep closed depressions
 (:mod:`building_height.dtm._depressions`) are excluded first.
 

@@ -34,7 +34,7 @@ def from_streets(
     outlier_sigma: float = defaults.Surroundings.OUTLIER_SIGMA,
     network_type: str = defaults.Surroundings.NETWORK_TYPE,
     nodata: float | None = defaults.DTM.NODATA,
-    osm_extract_path: str | None = None,
+    pbf: str | None = None,
 ) -> pd.DataFrame:
     """Estimate street slope and bearing near each footprint.
 
@@ -52,9 +52,7 @@ def from_streets(
             plane fit, see :func:`building_height._geometry.fit_plane_gradient`.
         network_type (str): OSM street network type (default ``"drive"``).
         nodata (float | None): Nodata sentinel in the DSM, or ``None`` to auto-resolve.
-        osm_extract_path (str | None): Path to reuse/write the raw OSM XML
-            extract, see :func:`building_height._osm.download_osm_extract`.
-            Defaults to a deterministically-named temp file.
+        pbf (str | None): ``.osm.pbf`` file with the streets; ``None`` downloads them.
 
     Returns:
         pd.DataFrame: Indexed like ``footprints.index`` with columns
@@ -71,7 +69,7 @@ def from_streets(
     streets = download_streets(
         raster_bounds(dsm_path, crs=dsm_crs).to_crs(gdf.crs).buffer(search_radius),
         network_type=network_type,
-        osm_extract_path=osm_extract_path,
+        pbf=pbf,
     )
     streets = streets.to_crs(gdf.crs)
 

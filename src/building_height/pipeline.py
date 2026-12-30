@@ -1,12 +1,13 @@
-"""Drone DSM -> DTM -> per-building height, for any of the four DTM methods.
+"""Drone DSM -> DTM -> per-building height, for any DTM method.
 
 ==============  ===========================================  ==================================
 ``method``      DTM function                                  Ground from
 ==============  ===========================================  ==================================
 ``streets``     :func:`building_height.dtm.from_streets`      OSM streets, away from footprints
-``statistics``  :func:`building_height.dtm.from_statistics`   200 m moving 5th percentile
+``statistics``  :func:`building_height.dtm.from_statistics`   60 m moving 5th  percentile
 ``buildings``   :func:`building_height.dtm.from_buildings`    ring around each footprint
 ``global``      :func:`building_height.dtm.from_global`       global DTM (FABDEM), aligned
+``pmf`` ...     ground filters, see :data:`FILTERS`           pixels classified as ground
 ==============  ===========================================  ==================================
 
 Example::
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import time
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -29,10 +31,20 @@ import numpy as np
 from . import defaults, dtm, height
 from ._raster import projected_bounds, resolve_nodata, save_raster
 
-__all__ = ["METHODS", "DroneHeights", "compute_dtm", "drone_heights"]
+__all__ = ["FILTERS", "METHODS", "DroneHeights", "compute_dtm", "drone_heights"]
 
 METHODS: tuple[str, ...] = ("streets", "statistics", "buildings", "global")
-"""DTM methods, in the order of the methodology (1 to 4)."""
+"""DTM methods run by default, in the order of the methodology (1 to 4)."""
+
+FILTERS: dict[str, Callable[..., np.ndarray]] = {
+    "pmf": dtm.from_pmf,
+    "smrf": dtm.from_smrf,
+    "cloth": dtm.from_cloth,
+    "progressive_tin": dtm.from_progressive_tin,
+    "watershed": dtm.from_watershed,
+    "bulldozer": dtm.from_bulldozer,
+}
+"""Ground filters, the other DTM methods."""
 
 
 def compute_dtm(
@@ -47,7 +59,7 @@ def compute_dtm(
     """Run one DTM method with a uniform signature.
 
     Args:
-        method (str): One of :data:`METHODS`.
+        method (str): One of :data:`METHODS` or :data:`FILTERS`.
         dsm_path (str): DSM raster path.
         footprints (gpd.GeoDataFrame): Building footprints (any CRS).
         resolution (tuple[float, float]): ``(x, y)`` DTM resolution in metres.
@@ -58,7 +70,7 @@ def compute_dtm(
     Returns:
         tuple[np.ndarray, gpd.GeoDataFrame | None, dict]: ``(dtm, seed_points, info)``:
             the DTM on the working grid, its ground points (``None`` for
-            ``global``) and extra information (``{"vertical_offset": ...}`` for ``global``).
+            ``global`` and the filters) and extra information (``{"vertical_offset": ...}`` for ``global``).
 
     Raises:
         ValueError: If ``method`` is unknown.
@@ -76,7 +88,9 @@ def compute_dtm(
     if method == "global":
         array, offset = dtm.from_global(dsm_path, footprints=footprints.geometry, return_offset=True, **common, **kwargs)
         return array, None, {"vertical_offset": offset}
-    raise ValueError(f"Unknown DTM method {method!r}; choose from {METHODS}.")
+    if method in FILTERS:
+        return FILTERS[method](dsm_path, footprints=footprints.geometry, **common, **kwargs), None, {}
+    raise ValueError(f"Unknown DTM method {method!r}; choose from {(*METHODS, *FILTERS)}.")
 
 
 @dataclass
@@ -126,11 +140,11 @@ def drone_heights(
             :func:`building_height.preprocessing.prepare_dsm`).
         footprints (gpd.GeoDataFrame): Building footprints (any CRS; returned in their own CRS).
         output_dir (str | Path): Directory for the DTM rasters and seed points.
-        methods (tuple[str, ...] | list[str]): Subset/order of :data:`METHODS` to run.
+        methods (tuple[str, ...] | list[str]): Methods to run, from :data:`METHODS` and :data:`FILTERS`.
         dtm_resolution (tuple[float, float]): DTM pixel size in metres.
         stats_resolution (tuple[float, float]): Grid of the ``DSM - DTM`` statistics in metres.
         method_kwargs (dict[str, dict] | None): Per-method keyword arguments, e.g.
-            ``{"global": {"source": "fabdem"}, "streets": {"osm_extract_path": "cache/streets.osm"}}``.
+            ``{"global": {"source": "fabdem"}, "streets": {"pbf": "cache/region.osm.pbf"}}``.
         stats_kwargs (dict | None): Keyword arguments for
             :func:`building_height.height.height_statistics`.
         area_of_interest (gpd.GeoSeries | None): Optional DTM extent (defaults to the DSM's).

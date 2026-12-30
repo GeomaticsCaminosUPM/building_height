@@ -6,7 +6,7 @@ building_height's from_statistics method returned a value for only 34
 of 2,215 buildings in one hillside-terrain target neighborhood, and
 even after the plausibility bound fix, a source that only covers 1.5%
 of a city is more likely to mislead the fusion step (it still gets
-weighted by its Santo Domingo-calibrated variance, which says nothing
+weighted by its reference-city-calibrated variance, which says nothing
 about how rare its coverage is here) than to help it.
 
 This module checks, after each source has been sampled, whether its
@@ -29,8 +29,8 @@ logger = get_logger(__name__)
 # to be well below GHS-BUILT-H and GBA's typical real-world yield
 # (essentially 100% and about 96% respectively, see README.md), and
 # well above what a source that is fundamentally struggling with this
-# AOI's terrain/resolution produces (Copernicus gave 1.5% in Lomas del
-# Centinela's hillside terrain before this gate existed).
+# AOI's terrain/resolution produces (Copernicus gave 1.5% in a
+# hillside neighborhood before this gate existed).
 MIN_YIELD_FRACTION = 0.10
 
 

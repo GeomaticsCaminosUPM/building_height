@@ -1,15 +1,7 @@
 """Copernicus DEM GLO-30 access, and its handoff into building_height.
 
-GLO-30 is a public, free, 30m global DSM, published as Cloud Optimized
-GeoTIFFs on AWS Open Data (bucket copernicus-dem-30m, eu-central-1, no
-authentication, no request payment).
-.
-
-Being a COG on a plain HTTPS/S3 endpoint, this module reads only the
-AOI's own pixel window (via rasterio's own HTTP range-request support,
-GDAL's /vsicurl/ under the hood), the standard way to stream a
-windowed read out of a cloud-hosted global raster (e.g. a Vs30 or
-population grid) without downloading the whole tile.
+GLO-30 is a free global 30 m surface model. The window of the area is read by
+:mod:`pygeofeatures.terrain` from the public bucket, without a key.
 
 This DSM is not turned into a height estimate by this module directly.
 It is hand off to building_height's own tested DTM and height pipeline
@@ -22,12 +14,12 @@ a difference in how height gets computed from it.
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
 
 import geopandas as gpd
 import numpy as np
 import rasterio
+from pygeofeatures.terrain import copernicus_dem
 from rasterio.warp import Resampling, calculate_default_transform, reproject
 from building_height.preprocessing import area_of_interest
 
@@ -41,56 +33,10 @@ from building_height.preprocessing import area_of_interest
 MIN_PLAUSIBLE_HEIGHT_M = 1.0
 MAX_PLAUSIBLE_HEIGHT_M = 60.0
 
-TILE_URL_TEMPLATE = (
-    "https://copernicus-dem-30m.s3.amazonaws.com/"
-    "Copernicus_DSM_COG_10_{ns}{lat:02d}_00_{ew}{lon:03d}_00_DEM/"
-    "Copernicus_DSM_COG_10_{ns}{lat:02d}_00_{ew}{lon:03d}_00_DEM.tif"
-)
-
-
-def _tiles_covering_bounds(minlon: float, minlat: float, maxlon: float, maxlat: float) -> list[tuple[int, int]]:
-    """Return the 1x1 degree GLO-30 tiles covering a bounding box.
-
-    Args:
-        minlon (float): Minimum longitude.
-        minlat (float): Minimum latitude.
-        maxlon (float): Maximum longitude.
-        maxlat (float): Maximum latitude.
-
-    Returns:
-        list[tuple[int, int]]: ``(lat, lon)`` of each tile's SW corner.
-    """
-    lon0, lon1 = math.floor(minlon), math.floor(maxlon)
-    lat0, lat1 = math.floor(minlat), math.floor(maxlat)
-    return [(lat, lon) for lat in range(lat0, lat1 + 1) for lon in range(lon0, lon1 + 1)]
-
-
-def _tile_url(lat: int, lon: int) -> str:
-    """Return the S3 URL of a GLO-30 tile.
-
-    Args:
-        lat (int): Latitude of the tile's SW corner.
-        lon (int): Longitude of the tile's SW corner.
-
-    Returns:
-        str: Tile URL.
-    """
-    # Upper-case, unlike GHS-BUILT-H's tile names: S3 keys are
-    # case-sensitive and the real bucket listing confirmed "N"/"S"/"E"/"W",
-    # not "n"/"s"/"e"/"w" (a real bug caught by testing this against a
-    # live download instead of assuming the two datasets share a
-    # convention).
-    ns = "N" if lat >= 0 else "S"
-    ew = "E" if lon >= 0 else "W"
-    return TILE_URL_TEMPLATE.format(ns=ns, lat=abs(lat), ew=ew, lon=abs(lon))
-
-
 def download_dsm(
     footprints: gpd.GeoDataFrame, cache_dir: Path, margin_deg: float = 0.02
 ) -> Path | None:
-    """Crop the GLO-30 tile(s) covering the footprints to a local EPSG:4326 GeoTIFF.
-
-    Uses a windowed read, not a full-tile download, and reuses the cache.
+    """The GLO-30 pixels covering the footprints, as a local EPSG:4326 GeoTIFF.
 
     Args:
         footprints (gpd.GeoDataFrame): Footprints in EPSG:4326.
@@ -102,59 +48,11 @@ def download_dsm(
             for this AOI (a few GLO-30 tiles are withheld).
     """
     minlon, minlat, maxlon, maxlat = footprints.total_bounds
-    minlon, minlat = minlon - margin_deg, minlat - margin_deg
-    maxlon, maxlat = maxlon + margin_deg, maxlat + margin_deg
-
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    dest = cache_dir / f"copernicus_glo30_{minlon:.3f}_{minlat:.3f}_{maxlon:.3f}_{maxlat:.3f}.tif".replace("-", "m")
-    if dest.exists():
-        return dest
-
-    tiles = _tiles_covering_bounds(minlon, minlat, maxlon, maxlat)
-    windows = []
-    # GDAL_HTTP_MAX_RETRY/GDAL_HTTP_RETRY_DELAY: GDAL's own native retry
-    # for /vsicurl/ HTTP range requests, transient failures only (it
-    # already treats a real 404 as final, not retryable). This is the
-    # correct place for retry logic here, not a Python-level wrapper
-    # around rasterio.open, since GDAL is the one actually issuing and
-    # re-issuing the HTTP range requests as pixel windows are read.
-    from rasterio.merge import merge
-
-    with rasterio.Env(GDAL_HTTP_MAX_RETRY=3, GDAL_HTTP_RETRY_DELAY=2):
-        for lat, lon in tiles:
-            url = f"/vsicurl/{_tile_url(lat, lon)}"
-            try:
-                src = rasterio.open(url)
-            except rasterio.errors.RasterioIOError:
-                # Either a real 404 (this tile is withheld/does not
-                # exist, see this function's docstring) or a transient
-                # failure that GDAL's own retries above already
-                # exhausted, either way there is nothing more to do for
-                # this specific tile.
-                continue
-            windows.append(src)
-
-        if not windows:
-            return None
-
-        # Mosaic the (usually just one, occasionally two or four at a
-        # tile boundary) covering tiles, cropped to the padded AOI, in
-        # one pass. Still inside the Env() context: this is where the
-        # actual pixel data gets range-requested over HTTP, not just
-        # the tile headers opened above.
-        mosaic, transform = merge(windows, bounds=(minlon, minlat, maxlon, maxlat))
-
-    profile = windows[0].profile
-    profile.update(
-        height=mosaic.shape[1], width=mosaic.shape[2], transform=transform, driver="GTiff", count=1
-    )
-    for src in windows:
-        src.close()
-
-    with rasterio.open(dest, "w", **profile) as dst:
-        dst.write(mosaic)
-
-    return dest
+    box = (minlon - margin_deg, minlat - margin_deg, maxlon + margin_deg, maxlat + margin_deg)
+    try:
+        return copernicus_dem.download(box, cache_dir)
+    except ValueError:
+        return None
 
 
 def reproject_to_utm(src_path: Path, dst_path: Path, dst_crs) -> Path:

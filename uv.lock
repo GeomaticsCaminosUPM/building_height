@@ -199,16 +199,16 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "bulldozer-dtm", marker = "extra == 'bulldozer'", specifier = ">=1.4" },
-    { name = "fancymaps", extras = ["notebook", "raster"], marker = "extra == 'visualization'", git = "https://github.com/CityScope/fancymaps?rev=more-sources-and-layers" },
+    { name = "fancymaps", extras = ["notebook", "raster"], marker = "extra == 'visualization'", git = "https://github.com/CityScope/fancymaps.git" },
     { name = "footprint-attributes", git = "https://github.com/GeomaticsCaminosUPM/footprint_attributes" },
-    { name = "geohierarchy", git = "https://github.com/CityScope/geohierarchy?rev=more-sources-and-layers" },
+    { name = "geohierarchy", git = "https://github.com/CityScope/geohierarchy.git" },
     { name = "geopandas", specifier = ">=0.14" },
     { name = "ipykernel", marker = "extra == 'visualization'", specifier = ">=6.29" },
     { name = "matplotlib", marker = "extra == 'visualization'", specifier = ">=3.7" },
     { name = "numpy", specifier = ">=1.24" },
     { name = "pandas", specifier = ">=2.0" },
     { name = "polars", specifier = ">=1.0.0" },
-    { name = "pygeofeatures", git = "https://github.com/CityScope/pyGeoFeatures?rev=more-sources-and-layers" },
+    { name = "pygeofeatures", git = "https://github.com/CityScope/pyGeoFeatures.git" },
     { name = "pyproj", specifier = ">=3.5" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
     { name = "pyyaml", marker = "extra == 'remote'", specifier = ">=6.0" },
@@ -745,7 +745,7 @@ wheels = [
 [[package]]
 name = "fancymaps"
 version = "0.1.0"
-source = { git = "https://github.com/CityScope/fancymaps?rev=more-sources-and-layers#ffa71993604e59a32c27812b598d98f7dcd28104" }
+source = { git = "https://github.com/CityScope/fancymaps.git#2c4303e6b23a9dc14428c2108219b5b92875d417" }
 dependencies = [
     { name = "branca" },
     { name = "folium" },
@@ -896,8 +896,8 @@ wheels = [
 
 [[package]]
 name = "footprint-attributes"
-version = "1.1.1"
-source = { git = "https://github.com/GeomaticsCaminosUPM/footprint_attributes#fd8341d55697e5fb2278a0bd74025ec91698fcfe" }
+version = "1.0.0"
+source = { git = "https://github.com/GeomaticsCaminosUPM/footprint_attributes#32594e82cde9c25fca8543226b39b9322f8f3a22" }
 dependencies = [
     { name = "geopandas" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -941,7 +941,7 @@ wheels = [
 [[package]]
 name = "geohierarchy"
 version = "1.0.0"
-source = { git = "https://github.com/CityScope/geohierarchy?rev=more-sources-and-layers#39fc2da45fb2c67228feb708cb2ba6c4eb94a427" }
+source = { git = "https://github.com/CityScope/geohierarchy.git#eeadabcab36fdd338e1a668060a74c2bde058d5e" }
 dependencies = [
     { name = "fiona" },
     { name = "geopandas" },
@@ -2350,7 +2350,7 @@ wheels = [
 [[package]]
 name = "pygeofeatures"
 version = "0.1.0"
-source = { git = "https://github.com/CityScope/pyGeoFeatures?rev=more-sources-and-layers#fd7af91b3d5f7f2524b056c15050e96af26c05ff" }
+source = { git = "https://github.com/CityScope/pyGeoFeatures.git#5f9553f185afbfbf35870bf1a4a902ccfa83047c" }
 dependencies = [
     { name = "duckdb" },
     { name = "geohierarchy" },

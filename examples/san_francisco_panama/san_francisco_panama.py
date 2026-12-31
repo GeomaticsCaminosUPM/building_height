@@ -9,7 +9,7 @@
 import sys
 
 if "google.colab" in sys.modules:  # Colab: install the packages here
-    # %pip install -q "building_height[visualization] @ git+https://github.com/GeomaticsCaminosUPM/building_height" "fancymaps[notebook,raster] @ git+https://github.com/CityScope/fancymaps@more-sources-and-layers"
+    # %pip install -q "building_height[visualization] @ git+https://github.com/GeomaticsCaminosUPM/building_height" "fancymaps[notebook,raster] @ git+https://github.com/CityScope/fancymaps.git"
     print("Packages installed.")
 
 # %%
